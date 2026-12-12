@@ -72,6 +72,14 @@ function save(change) {
 const btn = (label,action,key='',record='',primary=false) => '<button type="button" '+(primary?'class="primary" ':'')+'data-act="'+action+'" data-key="'+esc(key)+'" data-record="'+esc(record)+'">'+esc(label)+'</button>';
 const details = (label,html) => html ? '<details><summary>'+label+'</summary>'+html+'</details>' : '';
 const note = value => value ? '<p class="meta muted">'+esc(value)+'</p>' : '';
+function ledgerRow(dateText,label,value,content='',actions='',children='',status='') {
+  return '<div class="entry ledger-entry"><div class="ledger-line"><time datetime="'+esc(dateText)+'">'+esc(dateText)+'</time>'+
+    '<span class="ledger-label">'+esc(label)+(status?' <span class="ledger-status">· '+esc(status)+'</span>':'')+'</span>'+
+    '<b class="money">'+esc(value)+'</b></div>'+content+
+    (actions?'<details class="ledger-menu"><summary aria-label="'+esc(label)+'操作">⋯</summary><div class="ledger-menu-items">'+actions+'</div></details>':'')+
+    children+'</div>';
+}
+const total = html => '<div class="card-total">'+html+'</div>';
 function goalCard(g) {
   const available = g.start + sum(g.entries);
   const spent = -sum(g.entries.filter(r => r.home));
@@ -84,11 +92,12 @@ function goalCard(g) {
   return '<article class="card"><div class="row"><h3>'+esc(g.name)+'</h3>'+btn('編輯','goal',g.id)+'</div>'+
     (hasTarget ? '<p class="meta muted">'+(spent?'已準備':'已存')+' '+money(prepared)+' ／ 目標 '+money(g.target)+'</p>'+
     '<div class="progress" role="progressbar" aria-label="存錢進度" aria-valuenow="'+Math.floor(progress)+'"><span style="width:'+progress+'%"></span></div>'+
-    (remaining?'<p>距離目標剩下</p><p class="metric">'+money(remaining)+'</p>':'<p class="metric done">目標達成 ✦</p>') : '<p class="meta muted">累積已存</p><p class="metric">'+money(prepared)+'</p>')+
+    total(remaining?'<p>距離目標剩下</p><p class="metric">'+money(remaining)+'</p>':'<p class="metric done">目標達成 ✦</p>') : total('<p class="meta muted">累積已存</p><p class="metric">'+money(prepared)+'</p>'))+
     (g.home?'<p class="meta">手上可用 '+money(available)+' · '+esc(item('homes',g.home)?.name)+'</p>':'')+
     (hasTarget && g.deadline?'<p class="meta muted">目標日期 '+esc(g.deadline)+(monthly?' · 每月約需存 '+money(monthly):'')+'</p>':'')+note(g.note)+
     '<div class="actions">'+btn('存一筆','move',g.id,'in',true)+btn('取出','move',g.id,'out')+(g.home?btn('從這裡付購屋款','move',g.id,'house'):'')+'</div>'+
-    details('存取明細',ordered(g.entries).map(r => '<div class="entry"><div class="row"><span>'+esc(r.date)+' · '+(r.amount>0?'存入':r.home?'付購屋款':'取出')+'</span><b class="money">'+money(r.amount)+'</b></div>'+note(r.note)+(r.home?btn('編輯','expense',r.home,item('homes',r.home).entries.find(e=>e.goalEntry===r.id).id):btn('編輯','move',g.id,r.id))+'</div>').join(''))+'</article>';
+    details('存取明細',ordered(g.entries).map(r=>ledgerRow(r.date,r.amount>0?'存入':r.home?'付購屋款':'取出',money(r.amount),note(r.note),
+      r.home?btn('編輯','expense',r.home,item('homes',r.home).entries.find(e=>e.goalEntry===r.id).id):btn('編輯','move',g.id,r.id))).join(''))+'</article>';
 }
 function loanCard(l) {
   const period = currentMonth();
@@ -101,22 +110,21 @@ function loanCard(l) {
   const extra = l.entries.filter(r=>r.extra).reduce((n,r)=>n+principalNet(r),0);
   return '<article class="card"><div class="row"><h3>'+esc(l.name)+'</h3>'+btn('編輯','loan',l.id)+'</div>'+
     '<p class="meta muted">'+esc(l.kind)+' · 每月 '+l.day+' 日'+(l.bank?' · '+esc(l.bank):'')+(l.years?' · '+l.years+' 年':'')+(rate?' · 利率 '+rate.rate+'%':'')+'</p>'+
-    '<p>'+esc(period)+' 本期'+(paid?'已繳':'待繳')+'</p><p class="metric">'+money(paid ? paymentNet(paid) : l.payment)+'</p>'+
+    total('<p>'+esc(period)+' 本期'+(paid?'已繳':'待繳')+'</p><p class="metric">'+money(paid ? paymentNet(paid) : l.payment)+'</p>')+
     (!paid && dueDays <= l.remind?'<p class="meta done">'+(dueDays<0?'已過預定繳款日':dueDays===0?'今天預定扣款':'距扣款日 '+dueDays+' 天')+' · '+due+'</p>':'')+
     (l.balanceDate?'<p class="meta">剩餘本金紀錄 '+money(l.balance)+'（'+esc(l.balanceDate)+'）'+(reduction?' · 其後已記本金 '+money(reduction):'')+'</p>':'')+
     (l.extraGoal?'<p class="meta">額外還本目標 '+money(l.extraGoal)+' · 已還 '+money(extra)+'</p>':'')+note(l.note)+
     '<div class="actions">'+btn(paid?'編輯本期':'確認已繳','payment',l.id,paid?.id ?? '',true)+btn('補登／額外還本','payment',l.id,'history')+btn('記利率','rate',l.id)+'</div>'+
     details('繳款明細',ordered(l.entries).map(r=>{
       const refunds=loanRefunds(r);
-      return '<div class="entry"><div class="row"><span>'+esc(r.date)+' · '+(r.extra?'額外還本':esc(r.period))+'</span><b class="money">'+money(r.amount)+'</b></div>'+
+      const refundRows=ordered(refunds).map(e=>ledgerRow(e.date,e.kind==='unknown'?'退款':refundKinds.find(([kind])=>kind===e.kind)[1],money(e.amount),note(e.note),
+        btn('編輯退款','loanRefund',l.id,r.id+'/'+e.id)+(e.status==='pending'?btn('確認收到','loanRefundReceived',l.id,r.id+'/'+e.id):''),'',e.status==='received'?'已收到':'待退款')).join('');
+      return ledgerRow(r.date,r.extra?'額外還本':r.period,money(r.amount),
         (refunds.length?'<p class="meta">已退 '+money(sum(receivedRefunds(r)))+' · 實付 '+money(paymentNet(r))+'</p>':'')+
-        (hasPrincipal(r)?'<p class="meta muted">本金 '+money(principalNet(r))+' · 利息 '+money(interestNet(r))+'</p>':'')+
-        note(r.note)+'<div class="actions">'+btn('編輯','payment',l.id,r.id)+
-        (sum(refunds)<r.amount?btn('記退款','loanRefund',l.id,r.id):'')+'</div>'+
-        ordered(refunds).map(e=>'<div class="entry"><div class="row"><span>'+esc(e.date)+' · '+(e.status==='received'?'已退款':'待退款')+' · '+esc(refundKinds.find(([kind])=>kind===e.kind)?.[1])+'</span><b class="money">'+money(e.amount)+'</b></div>'+note(e.note)+
-          '<div class="actions">'+btn('編輯退款','loanRefund',l.id,r.id+'/'+e.id)+(e.status==='pending'?btn('確認收到','loanRefundReceived',l.id,r.id+'/'+e.id):'')+'</div></div>').join('')+'</div>';
+        (hasPrincipal(r)?'<p class="meta muted">本金 '+money(principalNet(r))+' · 利息 '+money(interestNet(r))+'</p>':'')+note(r.note),
+        btn('編輯','payment',l.id,r.id)+(sum(refunds)<r.amount?btn('記退款','loanRefund',l.id,r.id):''),refundRows,'已繳');
     }).join(''))+
-    details('利率紀錄',ordered(l.rates).map(r=>'<div class="entry row"><span>'+esc(r.date)+' 生效 · '+r.rate+'%</span>'+btn('編輯','rate',l.id,r.date)+'</div>').join(''))+'</article>';
+    details('利率紀錄',ordered(l.rates).map(r=>ledgerRow(r.date,'利率生效',r.rate+'%','',btn('編輯','rate',l.id,r.date))).join(''))+'</article>';
 }
 function homeCard(h) {
   const loans = data.loans.filter(l=>l.home===h.id);
@@ -124,16 +132,17 @@ function homeCard(h) {
   const paid = sum(h.entries.filter(r=>r.status==='paid'))-sum(h.entries.filter(r=>r.status==='refund'))+sum(payments);
   const pending = h.entries.filter(r=>r.status==='pending').sort((a,b)=>a.date.localeCompare(b.date));
   const upcoming = pending[0];
-  return '<article class="card"><div class="row"><h3>'+esc(h.name)+'</h3>'+'<div class="house-tools">'+btn('編輯','home',h.id)+btn('刪除房屋','deleteHome',h.id)+'</div></div><p class="meta">實際已付</p><p class="metric">'+money(paid)+'</p>'+
+  return '<article class="card"><div class="row"><h3>'+esc(h.name)+'</h3>'+'<div class="house-tools">'+btn('編輯','home',h.id)+btn('刪除房屋','deleteHome',h.id)+'</div></div>'+total('<p class="meta">實際已付</p><p class="metric">'+money(paid)+'</p>')+
     (upcoming?'<p class="meta">下一筆待付 '+esc(upcoming.date)+' · '+esc(upcoming.label)+' '+money(upcoming.amount)+'</p>':'')+note(h.note)+
     '<div class="actions">'+btn('記一筆支出','expense',h.id,'',true)+loans.map(l=>btn(l.name,'openLoan',l.id)).join('')+'</div>'+
     ordered(h.entries.filter(r=>!r.parent)).map(r=>{
-      const children = ordered(h.entries.filter(e=>e.parent===r.id));
-      return '<div class="entry"><div class="row"><span>'+esc(r.label)+' · '+({paid:'已付',pending:'待付',cancelled:'已取消'}[r.status])+'</span><b class="money">'+money(r.amount)+'</b></div><small>'+esc(r.date)+'</small>'+note(r.note)+
-        '<div class="actions">'+btn('編輯','expense',h.id,r.id)+(r.status==='pending'?btn('確認付款','settle',h.id,r.id)+btn('取消付款','cancel',h.id,r.id):'')+
-        (r.status==='paid' && sum(children)<r.amount?btn('記退款','refund',h.id,r.id):'')+'</div>'+
-        children.map(e=>'<div class="entry"><div class="row"><span>'+esc(e.date)+' · '+(e.status==='refund'?'已退款':'待退款')+'</span><b class="money">'+money(e.amount)+'</b></div>'+note(e.note)+'<div class="actions">'+btn('編輯','refund',h.id,e.id)+(e.status==='refundPending'?btn('確認收到','settle',h.id,e.id):'')+'</div></div>').join('')+'</div>';
-    }).join('')+details('已繳房貸',ordered(payments).map(r=>'<div class="entry row"><span>'+esc(r.date)+' · '+esc(r.label)+'</span><b class="money">'+money(r.amount)+'</b></div>').join(''))+'</article>';
+      const children=ordered(h.entries.filter(e=>e.parent===r.id));
+      const refundRows=children.map(e=>ledgerRow(e.date,'退款',money(e.amount),note(e.note),btn('編輯退款','refund',h.id,e.id)+
+        (e.status==='refundPending'?btn('確認收到','settle',h.id,e.id):''),'',e.status==='refund'?'已收到':'待退款')).join('');
+      return ledgerRow(r.date,r.label,money(r.amount),note(r.note),
+        btn('編輯','expense',h.id,r.id)+(r.status==='pending'?btn('確認付款','settle',h.id,r.id)+btn('取消付款','cancel',h.id,r.id):'')+
+        (r.status==='paid' && sum(children)<r.amount?btn('記退款','refund',h.id,r.id):''),refundRows,({paid:'已付',pending:'待付',cancelled:'已取消'}[r.status]));
+    }).join('')+details('已繳房貸',ordered(payments).map(r=>ledgerRow(r.date,r.label,money(r.amount),'','','','已繳')).join(''))+'</article>';
 }
 function render() {
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab));
