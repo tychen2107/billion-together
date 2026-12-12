@@ -10,6 +10,28 @@ let storedRaw = null;
 let tab = 'goals';
 let submit;
 const names = {goals:'存錢目標',loans:'貸款',homes:'購屋帳本'};
+const prefsKey='yiqi-home-preferences-v1';
+const defaults={order:Object.keys(names),title:'億起有錢',subtitle:'想存的、要還的、買房花的，都有數。'};
+let prefs=defaults;
+function readPrefs(raw){
+  try {
+    const value=JSON.parse(raw);
+    if (!value || !Array.isArray(value.order) || value.order.length!==3 ||
+        new Set(value.order).size!==3 || value.order.some(key=>!Object.hasOwn(names,key))) return defaults;
+    return {order:value.order,title:typeof value.title==='string' && value.title.trim()?value.title.slice(0,24):defaults.title,
+      subtitle:typeof value.subtitle==='string'?value.subtitle.slice(0,64):defaults.subtitle};
+  } catch {return defaults;}
+}
+function renderHomePreferences(){
+  document.querySelector('nav').innerHTML=prefs.order.map(key=>'<button type="button" data-tab="'+key+'">'+names[key]+'</button>').join('');
+  const title=document.querySelector('#home-title');
+  const isDefault=prefs.title===defaults.title;
+  title.classList.toggle('custom-title',!isDefault);
+  document.querySelector('#custom-title').textContent=isDefault?'':prefs.title;
+  const subtitle=document.querySelector('#home-subtitle');
+  subtitle.textContent=prefs.subtitle;
+  subtitle.hidden=!prefs.subtitle;
+}
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const money = amount => 'NT$' + Number(amount).toLocaleString('zh-TW');
 const date = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
@@ -144,7 +166,7 @@ function homeCard(h) {
 function render() {
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab));
   if (locked) {
-    main.innerHTML='<p class="notice">無法讀取本機資料。可先用「匯出備份」保留現有資料，或使用已確認的備份還原。</p>';
+    main.innerHTML='<p class="notice">無法讀取本機資料。可先用「資料備份」保留現有資料，或使用已確認的備份還原。</p>';
     return;
   }
   const hasPayments = data.loans.some(l=>!l.entries.some(r=>r.period===currentMonth() && !r.extra)) || data.homes.some(h=>h.entries.some(r=>r.status==='pending'));
@@ -190,7 +212,7 @@ function replace(rows,key,value) {
   else rows[index]=value;
 }
 const record = (f,key) => ({id:key || id(),amount:amt(f,'amount'),date:val(f,'date'),note:val(f,'note')});
-const categories = ['訂金','頭期款','交屋款','代書費','稅費','裝潢','家具家電','其他'];
+const categories = ['訂金','頭期款','工程款','交屋款','代書費','稅費','裝潢','家具家電','其他'];
 main.addEventListener('click',event=>{
   const b = event.target.closest('[data-act]');
   if (!b) return;
@@ -426,6 +448,35 @@ form.addEventListener('submit',event=>{
   }
 });
 document.querySelector('#close').onclick=()=>dialog.close();
+document.querySelector('#home-settings').onclick=()=>{
+  const namesList=Object.entries(names);
+  const positions=['第一個（開啟時顯示）','第二個','第三個'];
+  const deleteButton=document.querySelector('#delete-record');
+  deleteButton.hidden=true;
+  deleteButton.onclick=null;
+  open('首頁設定',field('title','首頁標題',prefs.title,'text','maxlength="24" placeholder="億起有錢"')+
+    field('subtitle','副標題（可留空）',prefs.subtitle,'text','maxlength="64"')+
+    prefs.order.map((key,index)=>select('position'+index,positions[index],namesList,key)).join('')+
+    '<div class="actions"><button type="button" id="reset-home-settings">填入預設值</button></div>',
+    values=>{
+      const next={title:val(values,'title')||defaults.title,subtitle:val(values,'subtitle'),
+        order:positions.map((_,index)=>val(values,'position'+index))};
+      if (new Set(next.order).size!==3 || next.order.some(key=>!Object.hasOwn(names,key))) {
+        throw new Error('三個欄位請各選一個不同的分頁。');
+      }
+      localStorage.setItem(prefsKey,JSON.stringify(next));
+      prefs=next;
+      tab=prefs.order[0];
+      renderHomePreferences();
+      render();
+    });
+  document.querySelector('#reset-home-settings').onclick=()=>{
+    form.elements.title.value=defaults.title;
+    form.elements.subtitle.value=defaults.subtitle;
+    defaults.order.forEach((key,index)=>{form.elements['position'+index].value=key;});
+    document.querySelector('#error').textContent='';
+  };
+};
 document.querySelector('nav').onclick=event=>{
   const b=event.target.closest('[data-tab]');
   if(b){tab=b.dataset.tab;render();}
@@ -465,6 +516,12 @@ install.onclick=async()=>{
 };
 addEventListener('appinstalled',()=>{install.hidden=true;installPrompt=null;});
 addEventListener('storage',event=>{
+  if (event.key===prefsKey) {
+    prefs=readPrefs(event.newValue);
+    renderHomePreferences();
+    render();
+    return;
+  }
   if (event.key!==storageKey || dialog.open) return;
   loadStored(event.newValue);
   render();
@@ -480,8 +537,11 @@ function loadStored(raw) {
 }
 try {
   loadStored(localStorage.getItem(storageKey));
+  prefs=readPrefs(localStorage.getItem(prefsKey));
+  tab=prefs.order[0];
 } catch {
   locked=true;
 }
 if ('serviceWorker' in navigator && location.protocol!=='file:') navigator.serviceWorker.register('./sw.js').catch(console.error);
+renderHomePreferences();
 render();
