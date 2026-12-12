@@ -12,7 +12,7 @@ let submit;
 const names = {goals:'存錢目標',loans:'貸款',homes:'購屋帳本'};
 const repaymentOptions=[['','未設定'],['annuity','本息平均攤還'],['equalPrincipal','本金平均攤還'],['other','其他']];
 const repaymentLabel=loan=>repaymentOptions.find(([key])=>key===loan.repayment)?.[1] ?? '';
-const graceLabel=loan=>loan.graceEnd?'寬限期 '+(loan.graceStart?loan.graceStart+' ～ ':'至 ')+loan.graceEnd:'';
+const graceLabel=loan=>loan.graceEnd?'寬限期 '+(loan.graceStart?loan.graceStart.slice(0,7)+' ～ ':'至 ')+loan.graceEnd.slice(0,7):'';
 const prefsKey='yiqi-home-preferences-v1';
 const defaults={order:Object.keys(names),title:'億起有錢',subtitle:'想存的、要還的、買房花的，都有數。'};
 let prefs=defaults;
@@ -121,7 +121,7 @@ function goalCard(g) {
     details('存取明細',ordered(g.entries).map(r=>ledgerRow(r.date,r.amount>0?'存入':r.home?'付購屋款':'取出',money(r.amount),note(r.note),
       r.home?btn('編輯','expense',r.home,item('homes',r.home).entries.find(e=>e.goalEntry===r.id).id):btn('編輯','move',g.id,r.id))).join(''))+'</article>';
 }
-const inGrace = (loan,on) => Boolean(loan.graceEnd && (!loan.graceStart || loan.graceStart<=on) && on<=loan.graceEnd);
+const inGrace = (loan,on) => Boolean(loan.graceEnd && (!loan.graceStart || loan.graceStart.slice(0,7)<=on.slice(0,7)) && on.slice(0,7)<=loan.graceEnd.slice(0,7));
 function estimatePayment(loan,period) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period) || !/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(loan.balanceDate)) return null;
   const due=dateInMonth(period,loan.day);
@@ -161,6 +161,17 @@ function forecastLine(estimate){
 const principalAndInterest = payment => hasPrincipal(payment)
   ? '本金 '+money(principalNet(payment))+' · 利息 '+money(interestNet(payment))
   : '本金、利息待補登';
+function loanBalance(loan,asOf=date()) {
+  const snapshot=loan.balanceDate && loan.balanceDate<=asOf ? loan.balanceDate : '';
+  const eligible=loan.entries.filter(row=>row.date<=asOf);
+  const paid=eligible.filter(row=>row.date>snapshot);
+  const refunds=eligible.flatMap(receivedRefunds).filter(row=>row.date>snapshot && row.date<=asOf);
+  const balance=(snapshot?loan.balance:loan.original)-paid.reduce((total,row)=>total+row.principal,0)+sum(refunds.filter(row=>row.kind==='principal'));
+  const incomplete=paid.some(row=>!hasPrincipal(row)) || refunds.some(row=>row.kind==='unknown') || balance<0;
+  return {amount:Math.max(0,balance),caption:incomplete?'有本息或退款明細待補':snapshot?'依 '+snapshot+' 本金紀錄及後續入帳':'依原始金額及已登錄本金估算'};
+}
+const kindInTitle=loan=>loan.kind==='房貸'?/房貸|房屋貸款|房屋抵押貸款/.test(loan.name):
+  loan.kind==='信貸'?/信貸|信用貸款/.test(loan.name):loan.name.includes(loan.kind);
 function loanCard(l) {
   const period = currentMonth();
   const paid = l.entries.find(r => r.period === period && !r.extra);
@@ -169,18 +180,17 @@ function loanCard(l) {
   const due = dateInMonth(period,l.day);
   const dueDays = Math.round((Date.parse(due)-Date.parse(now))/86400000);
   const rate = [...l.rates].filter(r => r.date <= now).sort((a,b)=>b.date.localeCompare(a.date))[0];
-  const reduction = l.entries.filter(r => l.balanceDate && r.date > l.balanceDate).reduce((n,r)=>n+principalNet(r),0);
+  const remaining=loanBalance(l,now);
   const extra = l.entries.filter(r=>r.extra).reduce((n,r)=>n+principalNet(r),0);
   return '<article class="card"><div class="row"><h3>'+esc(l.name)+'</h3>'+btn('編輯','loan',l.id)+'</div>'+
-    '<p class="meta muted">'+esc(l.kind)+' · 每月 '+l.day+' 日'+(l.bank?' · '+esc(l.bank):'')+(l.years?' · '+l.years+' 年':'')+(rate?' · 利率 '+rate.rate+'%':'')+'</p>'+
-    (l.repayment?'<p class="meta muted">還款方式 '+repaymentLabel(l)+'</p>':'')+
-    (l.graceEnd?'<p class="meta muted">'+esc(graceLabel(l))+((!l.graceStart || l.graceStart<=now) && now<=l.graceEnd?' · 目前在寬限期':'')+'</p>':'')+
-    '<p class="meta">原始貸款金額 <b class="money">'+money(l.original)+'</b></p>'+
+    '<p class="meta muted">'+[kindInTitle(l)?'':esc(l.kind),'每月 '+l.day+' 日',esc(l.bank),l.years?l.years+' 年':'',rate?'利率 '+rate.rate+'%':'',repaymentLabel(l)].filter(Boolean).join(' · ')+'</p>'+
+    (l.graceEnd?'<p class="meta muted">'+esc(graceLabel(l))+(inGrace(l,now)?' · 目前在寬限期':'')+'</p>':'')+
+    '<div class="loan-balances"><div><span>原始貸款金額</span><b class="money">'+money(l.original)+'</b></div>'+
+    '<div><span>剩餘貸款本金</span><b class="money">'+money(remaining.amount)+'</b></div></div><p class="meta muted">'+esc(remaining.caption)+'</p>'+
     total('<p>'+esc(period)+' 本期'+(paid?'已繳':estimate?'預估':'待繳')+'</p><p class="metric">'+money(paid ? paymentNet(paid) : estimate?.amount ?? l.payment)+'</p>')+
     (paid?'<p class="meta muted">'+principalAndInterest(paid)+'</p>':'')+
     (estimate?'<p class="meta muted">'+forecastLine(estimate)+'</p>':'')+
     (!paid && dueDays <= l.remind?'<p class="meta done">'+(dueDays<0?'已過預定繳款日':dueDays===0?'今天預定扣款':'距扣款日 '+dueDays+' 天')+' · '+due+'</p>':'')+
-    (l.balanceDate?'<p class="meta">剩餘本金紀錄 '+money(l.balance)+'（'+esc(l.balanceDate)+'）'+(reduction?' · 其後已記本金 '+money(reduction):'')+'</p>':'')+
     (l.extraGoal?'<p class="meta">額外還本目標 '+money(l.extraGoal)+' · 已還 '+money(extra)+'</p>':'')+note(l.note)+
     '<div class="actions">'+btn(paid?'編輯本期':'確認已繳','payment',l.id,paid?.id ?? '',true)+btn('補登／額外還本','payment',l.id,'history')+btn('記利率','rate',l.id)+'</div>'+
     details('繳款明細',ordered(l.entries).map(r=>{
@@ -375,11 +385,11 @@ main.addEventListener('click',event=>{
     };
   }
   if (act==='loan') {
-    open(l?'編輯貸款':'新增貸款',field('name','貸款名稱',l?.name,'text','required maxlength="80"')+
+    open(l?'編輯貸款':'新增貸款',field('name','貸款名稱',l?.name,'text','required maxlength="80" placeholder="例如：新家、台企銀・新家"')+
       select('kind','種類',['房貸','信貸','其他'].map(x=>[x,x]),l?.kind)+field('bank','銀行',l?.bank)+
       num('original','貸款金額',l?.original,1)+num('years','貸款年限（未知填 0）',l?.years ?? 0)+
       select('repayment','還款方式',repaymentOptions,l?.repayment)+
-      dayField('graceStart','寬限期開始日（選填）',l?.graceStart ?? '',false)+dayField('graceEnd','寬限期結束日（選填）',l?.graceEnd ?? '',false)+
+      field('graceStart','寬限期開始月（選填）',l?.graceStart?.slice(0,7) ?? '','month')+field('graceEnd','寬限期結束月（選填）',l?.graceEnd?.slice(0,7) ?? '','month')+
       num('payment','每期預計扣款',l?.payment)+num('day','每月繳款日',l?.day ?? 15,1,1,31)+
       num('remind','提前幾天在 App 內提醒',l?.remind ?? 3,0,1,31)+
       (l?'':field('rate','目前利率 %（選填）','','number','min="0" step="0.001"'))+
@@ -387,8 +397,11 @@ main.addEventListener('click',event=>{
       num('remainingTerms','該日剩餘本金攤還期數（不含寬限期，未知填 0）',l?.remainingTerms ?? 0,0,1,1200)+
       num('extraGoal','額外還本目標（選填，0 表示未設定）',l?.extraGoal ?? 0)+houses(l?.home)+memo(l?.note),
       f=>save(next=>{
-        const graceStart=val(f,'graceStart'), graceEnd=val(f,'graceEnd');
-        if (graceStart && (!graceEnd || graceEnd<graceStart)) throw new Error('請填寫寬限期結束日，且日期須在開始日當天或之後');
+        const startMonth=val(f,'graceStart'), endMonth=val(f,'graceEnd');
+        if ([startMonth,endMonth].some(month=>month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) throw new Error('請輸入有效的寬限期年月');
+        if (startMonth && (!endMonth || endMonth<startMonth)) throw new Error('請填寫寬限期結束月，且不能早於開始月');
+        const graceStart=startMonth?startMonth+'-01':'';
+        const graceEnd=endMonth?dateInMonth(endMonth,31):'';
         const rates=l?.rates ?? [];
         if (!l && val(f,'rate')) rates.push({date:date(),rate:amt(f,'rate')});
         replace(next.loans,key,{id:key||id(),name:requiredName(f,'name'),repayment:val(f,'repayment'),graceStart,graceEnd,kind:val(f,'kind'),bank:val(f,'bank'),original:amt(f,'original'),years:amt(f,'years'),payment:amt(f,'payment'),day:amt(f,'day'),remind:amt(f,'remind'),balance:amt(f,'balance'),balanceDate:val(f,'balanceDate'),remainingTerms:amt(f,'remainingTerms'),extraGoal:amt(f,'extraGoal'),home:val(f,'home'),note:val(f,'note'),entries:l?.entries ?? [],rates});

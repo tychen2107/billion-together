@@ -46,3 +46,15 @@ body{background-image:linear-gradient(#fffafd87,#fffafd87),url(page-brush-v104.w
 .hero h1.custom-title{overflow-wrap:anywhere;font-size:clamp(1.55rem,6vw,2.75rem);letter-spacing:.04em;line-height:1.2}
 .hero h1.custom-title .hero-title,.hero h1.custom-title::after{display:none}
 #custom-title:empty{display:none}
+nav button,h2,h3,.primary{font-family:system-ui,"Noto Sans TC",sans-serif;letter-spacing:.025em}
+nav button,.primary{font-size:1rem}
+h3{font-size:1.24rem}
+.card .meta,.card summary{font-size:.98rem}
+.card .ledger-line{font-size:clamp(.82rem,3.5vw,1rem)}
+.ledger-menu summary{font-size:1.2rem}
+.loan-balances{margin-top:13px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.loan-balances>div{padding:9px 10px;border-radius:12px;background:#f3eaf6}
+.loan-balances span,.loan-balances b{display:block}
+.loan-balances span{font-size:.84rem;color:var(--subtle)}
+.loan-balances b{font-size:clamp(.84rem,3.8vw,1.15rem);margin-top:4px;overflow-wrap:anywhere;white-space:normal}
+@media(max-width:330px){.loan-balances{gap:5px}.loan-balances>div{padding-inline:6px}}
