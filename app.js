@@ -92,7 +92,7 @@ function save(change) {
   render();
 }
 const btn = (label,action,key='',record='',primary=false) => '<button type="button" '+(primary?'class="primary" ':'')+'data-act="'+action+'" data-key="'+esc(key)+'" data-record="'+esc(record)+'">'+esc(label)+'</button>';
-const details = (label,html) => html ? '<details><summary>'+label+'</summary>'+html+'</details>' : '';
+const details = (label,html,expanded=false) => html ? '<details'+(expanded?' open':'')+'><summary>'+label+'</summary>'+html+'</details>' : '';
 const note = value => value ? '<p class="meta muted">'+esc(value)+'</p>' : '';
 function ledgerRow(dateText,label,value,content='',actions='',children='',status='') {
   return '<div class="entry ledger-entry"><div class="ledger-line"><time datetime="'+esc(dateText)+'">'+esc(dateText)+'</time>'+
@@ -220,7 +220,7 @@ function homeCard(h) {
       return ledgerRow(r.date,r.label,money(r.amount),note(r.note),
         btn('編輯','expense',h.id,r.id)+(r.status==='pending'?btn('確認付款','settle',h.id,r.id)+btn('取消付款','cancel',h.id,r.id):'')+
         (r.status==='paid' && sum(children)<r.amount?btn('記退款','refund',h.id,r.id):''),refundRows,({paid:'已付',pending:'待付',cancelled:'已取消'}[r.status]));
-    }).join('')+details('已繳房貸',ordered(payments).map(r=>ledgerRow(r.date,r.label,money(r.amount),'','','','已繳')).join(''))+'</article>';
+    }).join('')+details('已繳房貸',ordered(payments).map(r=>ledgerRow(r.date,r.label,money(r.amount),'','','','已繳')).join(''),true)+'</article>';
 }
 function render() {
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab));
