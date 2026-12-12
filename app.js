@@ -28,6 +28,19 @@ const dateInMonth = (month, day) => {
   const last = new Date(Date.UTC(year,m,0)).getUTCDate();
   return month + '-' + String(Math.min(day,last)).padStart(2,'0');
 };
+const loanRefunds = payment => payment.refunds ?? [];
+const receivedRefunds = payment => loanRefunds(payment).filter(r=>r.status==='received');
+const paymentNet = payment => payment.amount-sum(receivedRefunds(payment));
+const hasPrincipal = payment => payment.principalKnown ?? (payment.extra || payment.principal>0);
+const principalNet = payment => payment.principal-sum(receivedRefunds(payment).filter(r=>r.kind==='principal'));
+const interestNet = payment => payment.amount-payment.principal-sum(receivedRefunds(payment).filter(r=>r.kind==='interest'));
+const refundKinds = [['unknown','未分類'],['principal','退本金'],['interest','退利息']];
+function validRefundAmounts(payment) {
+  const refunds=loanRefunds(payment);
+  return sum(refunds)<=payment.amount &&
+    sum(refunds.filter(r=>r.kind==='principal'))<=payment.principal &&
+    sum(refunds.filter(r=>r.kind==='interest'))<=(hasPrincipal(payment)?payment.amount-payment.principal:0);
+}
 function parseBackup(raw) {
   const parsed = JSON.parse(raw);
   const nonnegative = value => Number.isSafeInteger(value) && value >= 0;
@@ -40,7 +53,7 @@ function parseBackup(raw) {
   if (parsed?.version !== 1 ||
       !Array.isArray(parsed.goals) || !parsed.goals.every(x => base(x) && (x.target === null || (nonnegative(x.target) && x.target > 0)) && nonnegative(x.start) && validText(x.deadline) && entries(x.entries, r => r.amount !== 0)) || !unique(parsed.goals) ||
       !Array.isArray(parsed.homes) || !parsed.homes.every(x => base(x) && entries(x.entries, r => nonnegative(r.amount) && validText(r.label) && ['paid','pending','cancelled','refund','refundPending'].includes(r.status) && validText(r.parent))) || !unique(parsed.homes) ||
-      !Array.isArray(parsed.loans) || !parsed.loans.every(x => base(x) && ['房貸','信貸','其他'].includes(x.kind) && nonnegative(x.original) && nonnegative(x.balance) && validText(x.balanceDate) && validText(x.bank) && nonnegative(x.payment) && Number.isInteger(x.day) && x.day >= 1 && x.day <= 31 && nonnegative(x.years) && nonnegative(x.remind) && nonnegative(x.extraGoal) && validText(x.home) && Array.isArray(x.rates) && x.rates.every(r => validDate(r.date) && Number.isFinite(r.rate) && r.rate >= 0) && entries(x.entries, r => nonnegative(r.amount) && nonnegative(r.principal) && r.principal <= r.amount && typeof r.extra === 'boolean' && validText(r.period))) || !unique(parsed.loans)) throw new Error('備份格式有誤');
+      !Array.isArray(parsed.loans) || !parsed.loans.every(x => base(x) && ['房貸','信貸','其他'].includes(x.kind) && nonnegative(x.original) && nonnegative(x.balance) && validText(x.balanceDate) && validText(x.bank) && nonnegative(x.payment) && Number.isInteger(x.day) && x.day >= 1 && x.day <= 31 && nonnegative(x.years) && nonnegative(x.remind) && nonnegative(x.extraGoal) && validText(x.home) && Array.isArray(x.rates) && x.rates.every(r => validDate(r.date) && Number.isFinite(r.rate) && r.rate >= 0) && entries(x.entries, r => nonnegative(r.amount) && nonnegative(r.principal) && r.principal <= r.amount && typeof r.extra === 'boolean' && validText(r.period) && (r.principalKnown === undefined || typeof r.principalKnown === 'boolean') && (r.refunds === undefined || (entries(r.refunds, e=>e.amount>0 && ['pending','received'].includes(e.status) && refundKinds.some(([kind])=>kind===e.kind)) && validRefundAmounts(r))))) || !unique(parsed.loans)) throw new Error('備份格式有誤');
   if (parsed.goals.some(x => x.home && !parsed.homes.some(h => h.id === x.home) || x.entries.some(r => r.home && !parsed.homes.some(h => h.id === r.home && h.entries.some(e => e.goalEntry === r.id)))) ||
       parsed.loans.some(x => (x.home && !parsed.homes.some(h => h.id === x.home)) || new Set(x.entries.filter(r => !r.extra).map(r => r.period)).size !== x.entries.filter(r => !r.extra).length) ||
       parsed.homes.some(h => h.entries.some(r => ['refund','refundPending'].includes(r.status) && !h.entries.some(p => p.id === r.parent && p.status === 'paid')) || h.entries.some(r => r.status === 'paid' && sum(h.entries.filter(child => child.parent === r.id)) > r.amount))) throw new Error('備份內的關聯或金額有誤');
@@ -84,25 +97,34 @@ function loanCard(l) {
   const due = dateInMonth(period,l.day);
   const dueDays = Math.round((Date.parse(due)-Date.parse(now))/86400000);
   const rate = [...l.rates].filter(r => r.date <= now).sort((a,b)=>b.date.localeCompare(a.date))[0];
-  const reduction = l.entries.filter(r => l.balanceDate && r.date > l.balanceDate).reduce((n,r)=>n+r.principal,0);
-  const extra = l.entries.filter(r=>r.extra).reduce((n,r)=>n+r.principal,0);
+  const reduction = l.entries.filter(r => l.balanceDate && r.date > l.balanceDate).reduce((n,r)=>n+principalNet(r),0);
+  const extra = l.entries.filter(r=>r.extra).reduce((n,r)=>n+principalNet(r),0);
   return '<article class="card"><div class="row"><h3>'+esc(l.name)+'</h3>'+btn('編輯','loan',l.id)+'</div>'+
     '<p class="meta muted">'+esc(l.kind)+' · 每月 '+l.day+' 日'+(l.bank?' · '+esc(l.bank):'')+(l.years?' · '+l.years+' 年':'')+(rate?' · 利率 '+rate.rate+'%':'')+'</p>'+
-    '<p>'+esc(period)+' 本期'+(paid?'已繳':'待繳')+'</p><p class="metric">'+money(paid?.amount ?? l.payment)+'</p>'+
+    '<p>'+esc(period)+' 本期'+(paid?'已繳':'待繳')+'</p><p class="metric">'+money(paid ? paymentNet(paid) : l.payment)+'</p>'+
     (!paid && dueDays <= l.remind?'<p class="meta done">'+(dueDays<0?'已過預定繳款日':dueDays===0?'今天預定扣款':'距扣款日 '+dueDays+' 天')+' · '+due+'</p>':'')+
     (l.balanceDate?'<p class="meta">剩餘本金紀錄 '+money(l.balance)+'（'+esc(l.balanceDate)+'）'+(reduction?' · 其後已記本金 '+money(reduction):'')+'</p>':'')+
     (l.extraGoal?'<p class="meta">額外還本目標 '+money(l.extraGoal)+' · 已還 '+money(extra)+'</p>':'')+note(l.note)+
     '<div class="actions">'+btn(paid?'編輯本期':'確認已繳','payment',l.id,paid?.id ?? '',true)+btn('補登／額外還本','payment',l.id,'history')+btn('記利率','rate',l.id)+'</div>'+
-    details('繳款明細',ordered(l.entries).map(r=>'<div class="entry"><div class="row"><span>'+esc(r.date)+' · '+(r.extra?'額外還本':esc(r.period))+'</span><b class="money">'+money(r.amount)+'</b></div>'+note(r.note)+btn('編輯','payment',l.id,r.id)+'</div>').join(''))+
+    details('繳款明細',ordered(l.entries).map(r=>{
+      const refunds=loanRefunds(r);
+      return '<div class="entry"><div class="row"><span>'+esc(r.date)+' · '+(r.extra?'額外還本':esc(r.period))+'</span><b class="money">'+money(r.amount)+'</b></div>'+
+        (refunds.length?'<p class="meta">已退 '+money(sum(receivedRefunds(r)))+' · 實付 '+money(paymentNet(r))+'</p>':'')+
+        (hasPrincipal(r)?'<p class="meta muted">本金 '+money(principalNet(r))+' · 利息 '+money(interestNet(r))+'</p>':'')+
+        note(r.note)+'<div class="actions">'+btn('編輯','payment',l.id,r.id)+
+        (sum(refunds)<r.amount?btn('記退款','loanRefund',l.id,r.id):'')+'</div>'+
+        ordered(refunds).map(e=>'<div class="entry"><div class="row"><span>'+esc(e.date)+' · '+(e.status==='received'?'已退款':'待退款')+' · '+esc(refundKinds.find(([kind])=>kind===e.kind)?.[1])+'</span><b class="money">'+money(e.amount)+'</b></div>'+note(e.note)+
+          '<div class="actions">'+btn('編輯退款','loanRefund',l.id,r.id+'/'+e.id)+(e.status==='pending'?btn('確認收到','loanRefundReceived',l.id,r.id+'/'+e.id):'')+'</div></div>').join('')+'</div>';
+    }).join(''))+
     details('利率紀錄',ordered(l.rates).map(r=>'<div class="entry row"><span>'+esc(r.date)+' 生效 · '+r.rate+'%</span>'+btn('編輯','rate',l.id,r.date)+'</div>').join(''))+'</article>';
 }
 function homeCard(h) {
   const loans = data.loans.filter(l=>l.home===h.id);
-  const payments = loans.flatMap(l=>l.entries.map(r=>({...r,label:l.name})));
+  const payments = loans.flatMap(l=>l.entries.map(r=>({...r,amount:paymentNet(r),label:l.name})));
   const paid = sum(h.entries.filter(r=>r.status==='paid'))-sum(h.entries.filter(r=>r.status==='refund'))+sum(payments);
   const pending = h.entries.filter(r=>r.status==='pending').sort((a,b)=>a.date.localeCompare(b.date));
   const upcoming = pending[0];
-  return '<article class="card"><div class="row"><h3>'+esc(h.name)+'</h3>'+btn('編輯','home',h.id)+'</div><p class="meta">實際已付</p><p class="metric">'+money(paid)+'</p>'+
+  return '<article class="card"><div class="row"><h3>'+esc(h.name)+'</h3>'+'<div class="house-tools">'+btn('編輯','home',h.id)+btn('刪除房屋','deleteHome',h.id)+'</div></div><p class="meta">實際已付</p><p class="metric">'+money(paid)+'</p>'+
     (upcoming?'<p class="meta">下一筆待付 '+esc(upcoming.date)+' · '+esc(upcoming.label)+' '+money(upcoming.amount)+'</p>':'')+note(h.note)+
     '<div class="actions">'+btn('記一筆支出','expense',h.id,'',true)+loans.map(l=>btn(l.name,'openLoan',l.id)).join('')+'</div>'+
     ordered(h.entries.filter(r=>!r.parent)).map(r=>{
@@ -119,7 +141,8 @@ function render() {
     main.innerHTML='<p class="notice">無法讀取本機資料。可使用下方「還原備份」。</p>';
     return;
   }
-  const overview = tab==='goals' && (data.loans.length || data.homes.length)
+  const hasPayments = data.loans.some(l=>!l.entries.some(r=>r.period===currentMonth() && !r.extra)) || data.homes.some(h=>h.entries.some(r=>r.status==='pending'));
+  const overview = tab==='goals' && hasPayments
     ? '<aside class="notice"><div class="row"><b>接下來要付</b></div>'+
       data.loans.filter(l=>!l.entries.some(r=>r.period===currentMonth() && !r.extra))
         .map(l=>'<p class="meta">'+esc(l.name)+' · '+dateInMonth(currentMonth(),l.day)+' · '+money(l.payment)+'</p>').join('')+
@@ -167,6 +190,9 @@ main.addEventListener('click',event=>{
   if (!b) return;
   const {act,key,record:rkey} = b.dataset;
   const g=item('goals',key), l=item('loans',key), h=item('homes',key);
+  const [paymentId,refundId]=rkey.split('/');
+  const refundPayment=l?.entries.find(r=>r.id===paymentId);
+  const oldLoanRefund=refundPayment && loanRefunds(refundPayment).find(r=>r.id===refundId);
   if (act==='tab') { tab=key; render(); return; }
   const removals = {
     goal: g && {label:'存錢目標',detail:'存取明細會一起刪除，已記入購屋帳本的付款會保留。',change(next) {
@@ -201,6 +227,10 @@ main.addEventListener('click',event=>{
       const loan=next.loans.find(x=>x.id===key);
       loan.entries=loan.entries.filter(r=>r.id!==rkey);
     }},
+    loanRefund: oldLoanRefund && {label:'貸款退款',detail:'實付和連結的購屋帳本會重新計算。',change(next) {
+      const payment=next.loans.find(x=>x.id===key).entries.find(r=>r.id===paymentId);
+      payment.refunds=loanRefunds(payment).filter(r=>r.id!==refundId);
+    }},
     expense: h?.entries.some(r=>r.id===rkey && !r.parent) && {label:'支出',detail:'這筆支出的退款也會一起刪除。若曾從存錢目標付款，可用金額會加回。',change(next) {
       const home=next.homes.find(x=>x.id===key);
       const entry=home.entries.find(r=>r.id===rkey);
@@ -214,6 +244,13 @@ main.addEventListener('click',event=>{
       home.entries=home.entries.filter(r=>r.id!==rkey);
     }}
   };
+  if (act==='deleteHome') {
+    const removal=removals.home;
+    if (removal && confirm('確定刪除「'+h.name+'」？'+removal.detail)) {
+      try {save(removal.change);} catch (error) {alert(error.message);}
+    }
+    return;
+  }
   const deletion=removals[act];
   const deleteButton=document.querySelector('#delete-record');
   deleteButton.hidden=!deletion;
@@ -241,7 +278,8 @@ main.addEventListener('click',event=>{
     const out=house || rkey==='out' || old?.amount<0;
     open(old?'編輯存取':house?'付購屋款':out?'取出':'存一筆',
       (house?select('label','支出分類',categories.map(x=>[x,x])):'')+
-      num('amount','金額',old?Math.abs(old.amount):'',1)+dayField('date','日期',old?.date)+memo(old?.note),f=>save(next=>{
+      num('amount','金額',old?Math.abs(old.amount):'',1)+
+      (!old && rkey==='out' && g.start+sum(g.entries)>0?'<button type="button" id="fill-available">花光了</button>':'')+dayField('date','日期',old?.date)+memo(old?.note),f=>save(next=>{
         const goal=next.goals.find(x=>x.id===key);
         const row=record(f,old?.id);
         if(out) row.amount=-row.amount;
@@ -254,6 +292,10 @@ main.addEventListener('click',event=>{
         }
         replace(goal.entries,old?.id,row);
       }));
+    const fillAvailable=document.querySelector('#fill-available');
+    if (fillAvailable) fillAvailable.onclick=()=>{
+      form.elements.amount.value=g.start+sum(g.entries);
+    };
   }
   if (act==='loan') {
     open(l?'編輯貸款':'新增貸款',field('name','貸款名稱',l?.name,'text','required maxlength="80"')+
@@ -287,14 +329,36 @@ main.addEventListener('click',event=>{
     open(old?'編輯繳款':historical?'補登／額外還本':'確認已繳',
       (historical?select('extra','種類',[['no','每期繳款'],['yes','額外還本']],old?.extra?'yes':'no'):'')+
       field('period','繳款期別',old?.period || currentMonth(),'month','required')+
-      num('amount','實際扣款',old?.amount ?? l.payment)+field('principal','其中本金（選填）',old?.principal || '','number','min="0" step="1"')+
+      num('amount','實際扣款',old?.amount ?? l.payment)+field('principal','其中本金（選填）',old && hasPrincipal(old) ? old.principal : '','number','min="0" step="1"')+
       dayField('date','實際繳款日',old?.date)+memo(old?.note),f=>save(next=>{
         const rows=next.loans.find(x=>x.id===key).entries;
         const row={...record(f,old?.id),period:val(f,'period'),extra:val(f,'extra')==='yes'};
+        row.principalKnown=Boolean(val(f,'principal')) || row.extra;
         row.principal=val(f,'principal') ? amt(f,'principal') : row.extra ? row.amount : 0;
         if (row.principal>row.amount) throw new Error('本金不能超過實際扣款');
+        if (old?.refunds) row.refunds=old.refunds;
+        if (!validRefundAmounts(row)) throw new Error('扣款或本金金額不足以保留既有退款，請先調整退款明細');
         if (!row.extra && rows.some(r=>r.id!==row.id && !r.extra && r.period===row.period)) throw new Error('這一期已記過，可在繳款明細編輯');
         replace(rows,old?.id,row);
+      }));
+  }
+  if (act==='loanRefund' || act==='loanRefundReceived') {
+    const payment=refundPayment;
+    const old=oldLoanRefund;
+    const remaining=payment.amount-sum(loanRefunds(payment).filter(r=>r.id!==old?.id));
+    const receiving=act==='loanRefundReceived';
+    open(receiving?'確認收到退款':old?'編輯貸款退款':'記貸款退款',
+      (receiving?'<p class="meta">收到退款 '+money(old.amount)+'</p>':
+        select('status','退款狀態',[['received','已收到'],['pending','待退款']],old?.status)+
+        select('kind','退款項目',hasPrincipal(payment)?refundKinds:refundKinds.slice(0,1),old?.kind)+
+        num('amount','退款金額',old?.amount ?? '',1,1,remaining))+
+      dayField('date','退款日期',receiving?date():old?.date)+memo(old?.note),f=>save(next=>{
+        const changed=next.loans.find(x=>x.id===key).entries.find(r=>r.id===paymentId);
+        changed.refunds ??= [];
+        const row=receiving?{...old,status:'received',date:val(f,'date'),note:val(f,'note')}:
+          {...record(f,old?.id),kind:val(f,'kind'),status:val(f,'status')};
+        replace(changed.refunds,old?.id,row);
+        if (!validRefundAmounts(changed)) throw new Error('退款金額超過這期扣款或該退款項目的金額');
       }));
   }
   if (act==='home') {
