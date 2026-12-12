@@ -1,6 +1,7 @@
-億起有錢 v1.0.0
+億起有錢 v1.0.2
 
 GitHub Pages
+更新時請解壓縮並覆蓋既有 repo 的同名檔案，同時加入新檔案。部署完成後重新開啟 App，讓離線快取更新。
 將 ZIP 解壓縮，把 index.html 和同層檔案上傳到 GitHub repo 根目錄。
 在 repo 的 Settings → Pages，選擇從分支部署，選 main 與 / (root)。
 Pages 網址開通後，用 Android Chrome 開啟網址，在選單選「安裝應用程式」或「加到主畫面」。

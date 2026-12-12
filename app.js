@@ -38,7 +38,7 @@ function parseBackup(raw) {
   const entries = (rows, check) => Array.isArray(rows) && rows.every(r => row(r) && check(r)) && unique(rows);
   const base = x => x && validText(x.id) && validText(x.name) && validText(x.note);
   if (parsed?.version !== 1 ||
-      !Array.isArray(parsed.goals) || !parsed.goals.every(x => base(x) && nonnegative(x.target) && x.target > 0 && nonnegative(x.start) && validText(x.deadline) && entries(x.entries, r => r.amount !== 0)) || !unique(parsed.goals) ||
+      !Array.isArray(parsed.goals) || !parsed.goals.every(x => base(x) && (x.target === null || (nonnegative(x.target) && x.target > 0)) && nonnegative(x.start) && validText(x.deadline) && entries(x.entries, r => r.amount !== 0)) || !unique(parsed.goals) ||
       !Array.isArray(parsed.homes) || !parsed.homes.every(x => base(x) && entries(x.entries, r => nonnegative(r.amount) && validText(r.label) && ['paid','pending','cancelled','refund','refundPending'].includes(r.status) && validText(r.parent))) || !unique(parsed.homes) ||
       !Array.isArray(parsed.loans) || !parsed.loans.every(x => base(x) && ['房貸','信貸','其他'].includes(x.kind) && nonnegative(x.original) && nonnegative(x.balance) && validText(x.balanceDate) && validText(x.bank) && nonnegative(x.payment) && Number.isInteger(x.day) && x.day >= 1 && x.day <= 31 && nonnegative(x.years) && nonnegative(x.remind) && nonnegative(x.extraGoal) && validText(x.home) && Array.isArray(x.rates) && x.rates.every(r => validDate(r.date) && Number.isFinite(r.rate) && r.rate >= 0) && entries(x.entries, r => nonnegative(r.amount) && nonnegative(r.principal) && r.principal <= r.amount && typeof r.extra === 'boolean' && validText(r.period))) || !unique(parsed.loans)) throw new Error('備份格式有誤');
   if (parsed.goals.some(x => x.home && !parsed.homes.some(h => h.id === x.home) || x.entries.some(r => r.home && !parsed.homes.some(h => h.id === r.home && h.entries.some(e => e.goalEntry === r.id)))) ||
@@ -63,18 +63,19 @@ function goalCard(g) {
   const available = g.start + sum(g.entries);
   const spent = -sum(g.entries.filter(r => r.home));
   const prepared = available + spent;
-  const progress = Math.max(0,Math.min(100,prepared/g.target*100));
+  const hasTarget = g.target !== null;
+  const progress = hasTarget ? Math.max(0,Math.min(100,prepared/g.target*100)) : 0;
   const remaining = Math.max(0,g.target-prepared);
   const monthly = g.deadline && g.deadline >= date() && remaining
     ? Math.ceil(remaining / Math.max(1,Math.ceil((Date.parse(g.deadline)-Date.parse(date()))/86400000/30.44))) : 0;
   return '<article class="card"><div class="row"><h3>'+esc(g.name)+'</h3>'+btn('編輯','goal',g.id)+'</div>'+
-    '<p class="meta muted">'+(spent?'已準備':'已存')+' '+money(prepared)+' ／ 目標 '+money(g.target)+'</p>'+
+    (hasTarget ? '<p class="meta muted">'+(spent?'已準備':'已存')+' '+money(prepared)+' ／ 目標 '+money(g.target)+'</p>'+
     '<div class="progress" role="progressbar" aria-label="存錢進度" aria-valuenow="'+Math.floor(progress)+'"><span style="width:'+progress+'%"></span></div>'+
-    (remaining?'<p>距離目標剩下</p><p class="metric">'+money(remaining)+'</p>':'<p class="metric done">目標達成 ✦</p>')+
+    (remaining?'<p>距離目標剩下</p><p class="metric">'+money(remaining)+'</p>':'<p class="metric done">目標達成 ✦</p>') : '<p class="meta muted">累積已存</p><p class="metric">'+money(prepared)+'</p>')+
     (g.home?'<p class="meta">手上可用 '+money(available)+' · '+esc(item('homes',g.home)?.name)+'</p>':'')+
-    (g.deadline?'<p class="meta muted">目標日期 '+esc(g.deadline)+(monthly?' · 每月約需存 '+money(monthly):'')+'</p>':'')+note(g.note)+
+    (hasTarget && g.deadline?'<p class="meta muted">目標日期 '+esc(g.deadline)+(monthly?' · 每月約需存 '+money(monthly):'')+'</p>':'')+note(g.note)+
     '<div class="actions">'+btn('存一筆','move',g.id,'in',true)+btn('取出','move',g.id,'out')+(g.home?btn('從這裡付購屋款','move',g.id,'house'):'')+'</div>'+
-    details('存取明細',ordered(g.entries).map(r => '<div class="entry"><div class="row"><span>'+esc(r.date)+' · '+(r.amount>0?'存入':r.home?'付購屋款':'取出')+'</span><b class="money">'+money(r.amount)+'</b></div>'+note(r.note)+(r.home?'':btn('編輯','move',g.id,r.id))+'</div>').join(''))+'</article>';
+    details('存取明細',ordered(g.entries).map(r => '<div class="entry"><div class="row"><span>'+esc(r.date)+' · '+(r.amount>0?'存入':r.home?'付購屋款':'取出')+'</span><b class="money">'+money(r.amount)+'</b></div>'+note(r.note)+(r.home?btn('編輯','expense',r.home,item('homes',r.home).entries.find(e=>e.goalEntry===r.id).id):btn('編輯','move',g.id,r.id))+'</div>').join(''))+'</article>';
 }
 function loanCard(l) {
   const period = currentMonth();
@@ -93,7 +94,7 @@ function loanCard(l) {
     (l.extraGoal?'<p class="meta">額外還本目標 '+money(l.extraGoal)+' · 已還 '+money(extra)+'</p>':'')+note(l.note)+
     '<div class="actions">'+btn(paid?'編輯本期':'確認已繳','payment',l.id,paid?.id ?? '',true)+btn('補登／額外還本','payment',l.id,'history')+btn('記利率','rate',l.id)+'</div>'+
     details('繳款明細',ordered(l.entries).map(r=>'<div class="entry"><div class="row"><span>'+esc(r.date)+' · '+(r.extra?'額外還本':esc(r.period))+'</span><b class="money">'+money(r.amount)+'</b></div>'+note(r.note)+btn('編輯','payment',l.id,r.id)+'</div>').join(''))+
-    details('利率紀錄',ordered(l.rates).map(r=>'<p class="entry">'+esc(r.date)+' 生效 · '+r.rate+'%</p>').join(''))+'</article>';
+    details('利率紀錄',ordered(l.rates).map(r=>'<div class="entry row"><span>'+esc(r.date)+' 生效 · '+r.rate+'%</span>'+btn('編輯','rate',l.id,r.date)+'</div>').join(''))+'</article>';
 }
 function homeCard(h) {
   const loans = data.loans.filter(l=>l.home===h.id);
@@ -107,7 +108,7 @@ function homeCard(h) {
     ordered(h.entries.filter(r=>!r.parent)).map(r=>{
       const children = ordered(h.entries.filter(e=>e.parent===r.id));
       return '<div class="entry"><div class="row"><span>'+esc(r.label)+' · '+({paid:'已付',pending:'待付',cancelled:'已取消'}[r.status])+'</span><b class="money">'+money(r.amount)+'</b></div><small>'+esc(r.date)+'</small>'+note(r.note)+
-        '<div class="actions">'+(r.goalEntry?'':btn('編輯','expense',h.id,r.id))+(r.status==='pending'?btn('確認付款','settle',h.id,r.id)+btn('取消付款','cancel',h.id,r.id):'')+
+        '<div class="actions">'+btn('編輯','expense',h.id,r.id)+(r.status==='pending'?btn('確認付款','settle',h.id,r.id)+btn('取消付款','cancel',h.id,r.id):'')+
         (r.status==='paid' && sum(children)<r.amount?btn('記退款','refund',h.id,r.id):'')+'</div>'+
         children.map(e=>'<div class="entry"><div class="row"><span>'+esc(e.date)+' · '+(e.status==='refund'?'已退款':'待退款')+'</span><b class="money">'+money(e.amount)+'</b></div>'+note(e.note)+'<div class="actions">'+btn('編輯','refund',h.id,e.id)+(e.status==='refundPending'?btn('確認收到','settle',h.id,e.id):'')+'</div></div>').join('')+'</div>';
     }).join('')+details('已繳房貸',ordered(payments).map(r=>'<div class="entry row"><span>'+esc(r.date)+' · '+esc(r.label)+'</span><b class="money">'+money(r.amount)+'</b></div>').join(''))+'</article>';
@@ -127,7 +128,7 @@ function render() {
         .map(r=>'<p class="meta">'+esc(r.homeName)+' · '+esc(r.label)+' · '+esc(r.date)+' · '+money(r.amount)+'</p>').join('')+
       '<div class="actions">'+btn('查看貸款','tab','loans')+btn('查看購屋帳本','tab','homes')+'</div></aside>' : '';
   const config = {
-    goals:['新增目標','goal','先加一個想存的目標，例如旅遊或頭期款。',goalCard],
+    goals:['新增目標','goal','先開一本想存的帳，例如旅費或加班費。目標金額可以晚點再填。',goalCard],
     loans:['新增貸款','loan','新增房貸或信貸，記下每期繳款。',loanCard],
     homes:['新增房屋','home','先新增房屋，就可以記訂金、裝潢和退款。',homeCard]
   }[tab];
@@ -167,13 +168,71 @@ main.addEventListener('click',event=>{
   const {act,key,record:rkey} = b.dataset;
   const g=item('goals',key), l=item('loans',key), h=item('homes',key);
   if (act==='tab') { tab=key; render(); return; }
+  const removals = {
+    goal: g && {label:'存錢目標',detail:'存取明細會一起刪除，已記入購屋帳本的付款會保留。',change(next) {
+      for (const home of next.homes) {
+        for (const entry of home.entries) {
+          if (g.entries.some(row=>row.id===entry.goalEntry)) delete entry.goalEntry;
+        }
+      }
+      next.goals=next.goals.filter(x=>x.id!==key);
+    }},
+    loan: l && {label:'貸款',detail:'繳款和利率紀錄會一起刪除，購屋帳本也會扣除帶入的繳款。',change(next) {
+      next.loans=next.loans.filter(x=>x.id!==key);
+    }},
+    home: h && {label:'購屋帳本',detail:'支出和退款會一起刪除。相連的貸款及存取紀錄會保留並解除連結。',change(next) {
+      for (const goal of next.goals) {
+        if (goal.home===key) goal.home='';
+        for (const row of goal.entries) if (row.home===key) delete row.home;
+      }
+      for (const loan of next.loans) if (loan.home===key) loan.home='';
+      next.homes=next.homes.filter(x=>x.id!==key);
+    }},
+    move: g?.entries.some(r=>r.id===rkey && !r.home) && {label:'存取紀錄',change(next) {
+      const goal=next.goals.find(x=>x.id===key);
+      goal.entries=goal.entries.filter(r=>r.id!==rkey);
+      if (goal.start+sum(goal.entries)<0) throw new Error('刪除後可用金額會小於零，請先調整相關取出紀錄。');
+    }},
+    rate: l?.rates.some(r=>r.date===rkey) && {label:'利率紀錄',change(next) {
+      const loan=next.loans.find(x=>x.id===key);
+      loan.rates=loan.rates.filter(r=>r.date!==rkey);
+    }},
+    payment: l?.entries.some(r=>r.id===rkey) && {label:'繳款紀錄',detail:'相連的購屋帳本會同步更新。',change(next) {
+      const loan=next.loans.find(x=>x.id===key);
+      loan.entries=loan.entries.filter(r=>r.id!==rkey);
+    }},
+    expense: h?.entries.some(r=>r.id===rkey && !r.parent) && {label:'支出',detail:'這筆支出的退款也會一起刪除。若曾從存錢目標付款，可用金額會加回。',change(next) {
+      const home=next.homes.find(x=>x.id===key);
+      const entry=home.entries.find(r=>r.id===rkey);
+      if (entry.goalEntry) {
+        for (const goal of next.goals) goal.entries=goal.entries.filter(r=>r.id!==entry.goalEntry);
+      }
+      home.entries=home.entries.filter(r=>r.id!==rkey && r.parent!==rkey);
+    }},
+    refund: h?.entries.some(r=>r.id===rkey && r.parent) && {label:'退款紀錄',change(next) {
+      const home=next.homes.find(x=>x.id===key);
+      home.entries=home.entries.filter(r=>r.id!==rkey);
+    }}
+  };
+  const deletion=removals[act];
+  const deleteButton=document.querySelector('#delete-record');
+  deleteButton.hidden=!deletion;
+  deleteButton.onclick=()=>{
+    if (!deletion || !confirm('確定刪除'+deletion.label+'？'+(deletion.detail ?? ''))) return;
+    try {
+      save(deletion.change);
+      dialog.close();
+    } catch(error) {
+      document.querySelector('#error').textContent=error.message;
+    }
+  };
   if (act==='goal') {
-    open(g?'編輯目標':'新增目標',field('name','目標名稱',g?.name,'text','required maxlength="80"')+num('target','目標金額',g?.target,1)+num('start','起始已存金額',g?.start ?? 0)+dayField('deadline','目標日期（選填）',g?.deadline ?? '',false)+houses(g?.home)+memo(g?.note),f=>save(next=>{
+    open(g?'編輯目標':'新增目標',field('name','目標名稱',g?.name,'text','required maxlength="80"')+field('target','目標金額（選填）',g?.target ?? '','number','min="1" step="1"')+num('start','起始已存金額',g?.start ?? 0)+dayField('deadline','目標日期（選填）',g?.deadline ?? '',false)+houses(g?.home)+memo(g?.note),f=>save(next=>{
       const start=amt(f,'start'), entries=g?.entries ?? [];
       if (start+sum(entries)<0) throw new Error('起始金額不足以保留現有取出紀錄');
       const home=val(f,'home');
       if (g && home!==g.home && entries.some(r=>r.home)) throw new Error('這個目標已有購屋付款紀錄');
-      replace(next.goals,key,{id:key||id(),name:requiredName(f,'name'),target:amt(f,'target'),start,deadline:val(f,'deadline'),home,note:val(f,'note'),entries});
+      replace(next.goals,key,{id:key||id(),name:requiredName(f,'name'),target:val(f,'target') ? amt(f,'target') : null,start,deadline:val(f,'deadline'),home,note:val(f,'note'),entries});
     }));
   }
   if (act==='move') {
@@ -212,11 +271,14 @@ main.addEventListener('click',event=>{
       }));
   }
   if (act==='rate') {
-    open('記利率',num('rate','年利率 %','',0,0.001)+dayField('date','生效日'),f=>save(next=>{
+    const old=l.rates.find(r=>r.date===rkey);
+    open(old?'編輯利率':'記利率',num('rate','年利率 %',old?.rate ?? '',0,0.001)+dayField('date','生效日',old?.date),f=>save(next=>{
       const rates=next.loans.find(x=>x.id===key).rates;
       const on=val(f,'date'), rate=amt(f,'rate');
       const existing=rates.find(r=>r.date===on);
-      if(existing) existing.rate=rate; else rates.push({date:on,rate});
+      if (old && old.date!==on && existing) throw new Error('該生效日已有利率紀錄');
+      const row=rates.find(r=>r.date===old?.date) ?? existing;
+      if (row) Object.assign(row,{date:on,rate}); else rates.push({date:on,rate});
     }));
   }
   if (act==='payment') {
@@ -249,9 +311,18 @@ main.addEventListener('click',event=>{
     const old=h.entries.find(r=>r.id===rkey);
     const children=h.entries.filter(r=>r.parent===old?.id);
     open(old?'編輯支出':'記一筆支出',select('label','分類',categories.map(x=>[x,x]),old?.label)+
-      select('status','狀態',children.length?[['paid','已付']]:[['paid','已付'],['pending','待付'],['cancelled','已取消']],old?.status)+
+      select('status','狀態',(children.length || old?.goalEntry)?[['paid','已付']]:[['paid','已付'],['pending','待付'],['cancelled','已取消']],old?.status)+
       num('amount','金額',old?.amount,Math.max(1,sum(children)))+dayField('date','付款日期',old?.date)+memo(old?.note),f=>save(next=>{
-        replace(next.homes.find(x=>x.id===key).entries,old?.id,{...record(f,old?.id),label:val(f,'label'),status:val(f,'status'),parent:''});
+        const row={...record(f,old?.id),label:val(f,'label'),status:val(f,'status'),parent:''};
+        if (row.amount<sum(children)) throw new Error('付款不能低於已記錄的退款');
+        if (old?.goalEntry) {
+          const goal=next.goals.find(x=>x.entries.some(e=>e.id===old.goalEntry));
+          const withdrawal=goal.entries.find(e=>e.id===old.goalEntry);
+          if (goal.start+sum(goal.entries)-withdrawal.amount-row.amount<0) throw new Error('存錢目標的可用金額不足');
+          Object.assign(withdrawal,{amount:-row.amount,date:row.date,note:row.note});
+          row.goalEntry=old.goalEntry;
+        }
+        replace(next.homes.find(x=>x.id===key).entries,old?.id,row);
       }));
   }
   if (act==='refund') {

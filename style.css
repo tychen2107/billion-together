@@ -3,3 +3,9 @@
 @font-face{font-family:"Heading TC";src:url(hand.woff) format("woff");font-display:swap;font-weight:700}
 h1,h2,h3,nav button,.primary{font-family:"Kaiti TC",DFKai-SB,"Heading TC",serif;font-weight:700}
 .card{background:linear-gradient(160deg,#fffafd82,#fffafd 57%),var(--paper) var(--brush) right top/100% auto no-repeat}
+html{min-height:100%;background:#f2e6f6}
+body{min-height:100vh;min-height:100dvh;background:#f2e6f6 url(page-brush.webp) center top/min(1050px,100%) auto repeat-y}
+header{background:transparent}
+.hero .hero-title{display:block;width:clamp(155px,43vw,255px);height:auto;border-radius:0;box-shadow:none}
+.empty,.notice{background:#fffafdba}
+#delete-record{color:#8a2752;background:#f9e7ef;margin-inline-end:auto}
