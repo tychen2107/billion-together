@@ -6,12 +6,7 @@ const storageKey = 'yiqi-finance-v1';
 const blank = () => ({version:1,goals:[],loans:[],homes:[]});
 let data = blank();
 let locked = false;
-try {
-  const saved = localStorage.getItem(storageKey);
-  if (saved) data = parseBackup(saved);
-} catch {
-  locked = true;
-}
+let storedRaw = null;
 let tab = 'goals';
 let submit;
 const names = {goals:'存錢目標',loans:'貸款',homes:'購屋帳本'};
@@ -62,10 +57,12 @@ function parseBackup(raw) {
 function save(change) {
   if (locked) throw new Error('請先還原備份');
   const latest = localStorage.getItem(storageKey);
-  if (latest && latest !== JSON.stringify(data)) throw new Error('另一個視窗已更新資料，請重新整理後再操作');
+  if (latest !== storedRaw) throw new Error('另一個視窗已更新資料，請重新整理後再操作');
   const next = structuredClone(data);
   change(next);
-  localStorage.setItem(storageKey,JSON.stringify(next));
+  const serialized = JSON.stringify(next);
+  localStorage.setItem(storageKey,serialized);
+  storedRaw = serialized;
   data = next;
   render();
 }
@@ -147,7 +144,7 @@ function homeCard(h) {
 function render() {
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab));
   if (locked) {
-    main.innerHTML='<p class="notice">無法讀取本機資料。可使用下方「還原備份」。</p>';
+    main.innerHTML='<p class="notice">無法讀取本機資料。可先用「匯出備份」保留現有資料，或使用已確認的備份還原。</p>';
     return;
   }
   const hasPayments = data.loans.some(l=>!l.entries.some(r=>r.period===currentMonth() && !r.extra)) || data.homes.some(h=>h.entries.some(r=>r.status==='pending'));
@@ -434,10 +431,11 @@ document.querySelector('nav').onclick=event=>{
   if(b){tab=b.dataset.tab;render();}
 };
 document.querySelector('#backup').onclick=()=>{
-  if (locked) return;
-  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  if (locked && storedRaw===null) return;
+  const contents=locked?storedRaw:JSON.stringify(data,null,2);
+  const url=URL.createObjectURL(new Blob([contents],{type:'application/json'}));
   const a=document.createElement('a');
-  a.href=url;a.download='yiqi-'+date()+'.json';a.click();
+  a.href=url;a.download='yiqi-'+(locked?'recovery-':'')+date()+'.json';a.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 const file=document.querySelector('#file');
@@ -447,7 +445,9 @@ file.onchange=async()=>{
     if (!file.files[0]) return;
     const restored=parseBackup(await file.files[0].text());
     if (!confirm('以這份備份取代目前資料？')) return;
-    localStorage.setItem(storageKey,JSON.stringify(restored));
+    const serialized=JSON.stringify(restored);
+    localStorage.setItem(storageKey,serialized);
+    storedRaw=serialized;
     data=restored;locked=false;render();
   } catch(error) {
     alert(error.message || '無法還原');
@@ -466,8 +466,22 @@ install.onclick=async()=>{
 addEventListener('appinstalled',()=>{install.hidden=true;installPrompt=null;});
 addEventListener('storage',event=>{
   if (event.key!==storageKey || dialog.open) return;
-  try {data=event.newValue?parseBackup(event.newValue):blank();locked=false;}catch {locked=true;}
+  loadStored(event.newValue);
   render();
 });
+function loadStored(raw) {
+  storedRaw=raw;
+  try {
+    data=raw===null?blank():parseBackup(raw);
+    locked=false;
+  } catch {
+    locked=true;
+  }
+}
+try {
+  loadStored(localStorage.getItem(storageKey));
+} catch {
+  locked=true;
+}
 if ('serviceWorker' in navigator && location.protocol!=='file:') navigator.serviceWorker.register('./sw.js').catch(console.error);
 render();

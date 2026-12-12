@@ -24,7 +24,7 @@ header{background:transparent}
 .house-tools [data-act="deleteHome"]{background:#f9e7ef;color:#8a2752}
 
 body{background-size:cover;background-attachment:fixed}
-body{background-image:linear-gradient(#fffafd30,#fffafd30),url(page-brush-v104.webp)}
+body{background-image:linear-gradient(#fffafd47,#fffafd47),url(page-brush-v104.webp)}
 .card-total{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:9px 0;flex-wrap:wrap}
 .card-total .metric{margin-inline-start:auto;text-align:right}
 .ledger-entry{padding:10px 0 4px}
