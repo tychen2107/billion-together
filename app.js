@@ -172,6 +172,13 @@ function loanBalance(loan,asOf=date()) {
 }
 const kindInTitle=loan=>loan.kind==='房貸'?/房貸|房屋貸款|房屋抵押貸款/.test(loan.name):
   loan.kind==='信貸'?/信貸|信用貸款/.test(loan.name):loan.name.includes(loan.kind);
+function gracePeriodLine(loan,now) {
+  if (!loan.graceEnd) return '';
+  const month = value => value.slice(0,7).replace('-','.');
+  const range = loan.graceStart ? month(loan.graceStart)+' ～ '+month(loan.graceEnd) : '至 '+month(loan.graceEnd);
+  const expired = now.slice(0,7)>loan.graceEnd.slice(0,7);
+  return '<p class="meta muted grace-period"><span>寬限期</span> '+(expired?'<s aria-label="已結束的寬限期 '+range+'">'+range+'</s>':'<span>'+range+'</span>')+'</p>';
+}
 function loanCard(l) {
   const period = currentMonth();
   const paid = l.entries.find(r => r.period === period && !r.extra);
@@ -183,8 +190,9 @@ function loanCard(l) {
   const remaining=loanBalance(l,now);
   const extra = l.entries.filter(r=>r.extra).reduce((n,r)=>n+principalNet(r),0);
   return '<article class="card"><div class="row"><h3>'+esc(l.name)+'</h3>'+btn('編輯','loan',l.id)+'</div>'+
-    '<p class="meta muted">'+[kindInTitle(l)?'':esc(l.kind),'每月 '+l.day+' 日',esc(l.bank),l.years?l.years+' 年':'',rate?'利率 '+rate.rate+'%':'',repaymentLabel(l)].filter(Boolean).join(' · ')+'</p>'+
-    (l.graceEnd?'<p class="meta muted">'+esc(graceLabel(l))+(inGrace(l,now)?' · 目前在寬限期':'')+'</p>':'')+
+    '<p class="meta muted loan-facts">'+[kindInTitle(l)?'':l.kind,'每月 '+l.day+' 日',l.bank,l.years?l.years+' 年':'',rate?'利率 '+rate.rate+'%':''].filter(Boolean).map(value=>'<span>'+esc(value)+'</span>').join('')+
+    (l.repayment?'<span class="repayment-method">'+esc(repaymentLabel(l))+'</span>':'')+'</p>'+
+    gracePeriodLine(l,now)+
     '<div class="loan-balances"><div><span>原始貸款金額</span><b class="money">'+money(l.original)+'</b></div>'+
     '<div><span>剩餘貸款本金</span><b class="money">'+money(remaining.amount)+'</b></div></div><p class="meta muted">'+esc(remaining.caption)+'</p>'+
     total('<p>'+esc(period)+' 本期'+(paid?'已繳':estimate?'預估':'待繳')+'</p><p class="metric">'+money(paid ? paymentNet(paid) : estimate?.amount ?? l.payment)+'</p>')+

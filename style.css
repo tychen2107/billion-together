@@ -58,3 +58,8 @@ h3{font-size:1.24rem}
 .loan-balances span{font-size:.84rem;color:var(--subtle)}
 .loan-balances b{font-size:clamp(.84rem,3.8vw,1.15rem);margin-top:4px;overflow-wrap:anywhere;white-space:normal}
 @media(max-width:330px){.loan-balances{gap:5px}.loan-balances>div{padding-inline:6px}}
+.loan-facts{display:flex;flex-wrap:wrap;gap:.12em .65em}
+.loan-facts>span{min-width:0;max-width:100%}
+.loan-facts .repayment-method{white-space:nowrap}
+.grace-period{display:flex;flex-wrap:wrap;gap:.1em .45em}
+.grace-period s{text-decoration-thickness:1px}
