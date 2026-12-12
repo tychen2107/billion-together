@@ -20,7 +20,7 @@ function reportSections(snapshot) {
         rows:ordered(goal.entries).map(row=>({date:row.date,label:row.amount>0?'存入':row.home?'付購屋款':'取出',amount:money(row.amount),note:row.note}))};
     })},
     {title:'貸款',groups:snapshot.loans.map(loan=>({title:loan.name,note:loan.note,
-      summary:[loan.kind+(loan.bank?'・'+loan.bank:''),'原貸款 '+money(loan.original),
+      summary:[loan.kind+(loan.bank?'・'+loan.bank:''),'原貸款 '+money(loan.original),loan.repayment?'還款方式 '+repaymentLabel(loan):'',graceLabel(loan),
         '每月 '+loan.day+' 日 ／ 預計 '+money(loan.payment),loan.years?'年限 '+loan.years+' 年':'',
         loan.balanceDate?'剩餘本金 '+money(loan.balance)+'（'+loan.balanceDate+'）':'',
         loan.extraGoal?'額外還本目標 '+money(loan.extraGoal):''].filter(Boolean),
