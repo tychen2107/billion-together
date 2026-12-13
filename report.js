@@ -2,7 +2,7 @@
 
 function reportSections(snapshot) {
   const paymentRows = loan => ordered(loan.entries).flatMap(payment => [
-    {date:payment.date,label:payment.extra?'額外還本':'第 ' +rocDate(payment.period)+' 期繳款',amount:money(payment.amount),
+    {date:payment.date,label:payment.extra?'額外還本':'繳款',amount:money(payment.amount),
       note:[hasPrincipal(payment)?'本金 '+money(principalNet(payment))+' ／ 利息 '+money(interestNet(payment)):'',
         loanRefunds(payment).length?'扣除已收退款後 '+money(paymentNet(payment)):'',payment.note].filter(Boolean).join('　')},
     ...ordered(loanRefunds(payment)).map(refund=>({date:refund.date,
@@ -186,7 +186,7 @@ pdfButton.onclick=async()=>{
     const blob=await drawReport(reportSections(data),today);
     const url=URL.createObjectURL(blob);
     const anchor=document.createElement('a');
-    anchor.href=url;anchor.download='億起有錢-帳本備份-'+rocDate(today)+'.pdf';
+    anchor.href=url;anchor.download='億起有錢-帳本備份-'+rocDate(today).replaceAll('/','-')+'.pdf';
     document.body.append(anchor);anchor.click();anchor.remove();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
   } catch(error) {

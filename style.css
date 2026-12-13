@@ -68,6 +68,17 @@ h3{font-size:1.24rem}
 .ledger-label{flex:1 1 4em;min-width:min(4em,100%);line-height:1.3;overflow-wrap:anywhere}
 .ledger-line .ledger-end{display:flex;flex:none;align-items:center;gap:2px;margin-left:auto}
 .ledger-end .ledger-menu{position:relative}
-.ledger-end .ledger-menu summary{width:32px;min-height:44px;line-height:1}
-.ledger-end .ledger-menu-items{position:absolute;z-index:2;right:0;top:100%;width:max-content;max-width:72vw;background:#fffafd;border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 6px 18px #392c4820}
+.ledger-entry .ledger-menu summary{width:32px;min-height:44px;line-height:1}
 .ledger-line .money{white-space:nowrap}
+.bar{justify-content:flex-start;gap:6px}
+.sketch-add{position:relative;flex:none;width:42px;min-height:44px;padding:0;background:transparent}
+.sketch-add::before,.sketch-add::after{content:"";position:absolute;top:50%;left:50%;width:22px;height:4px;background:var(--accent);border-radius:45% 65% 42% 45%;transform:translate(-50%,-50%) rotate(-7deg)}
+.sketch-add::after{width:21px;transform:translate(-50%,-50%) rotate(86deg)}
+.sketch-add:hover,.sketch-add:focus-visible{background:#f0e7f6}
+.ledger-entry{--date-space:8.65ch}
+.ledger-line time{min-width:var(--date-space)}
+.ledger-note-line{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-inline-start:calc(var(--date-space) + 6px);font-size:1.0625rem;color:var(--subtle)}
+.ledger-note-line>span{min-width:0;white-space:pre-line}
+.ledger-note-line .ledger-menu{position:relative;margin-inline-start:auto;flex:none}
+.ledger-entry .ledger-menu-items{position:absolute;z-index:2;right:0;top:100%;width:max-content;max-width:72vw;background:#fffafd;border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 6px 18px #392c4820}
+.ledger-inline-note{color:var(--subtle)}
