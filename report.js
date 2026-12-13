@@ -2,7 +2,7 @@
 
 function reportSections(snapshot) {
   const paymentRows = loan => ordered(loan.entries).flatMap(payment => [
-    {date:payment.date,label:payment.extra?'額外還本':'第 '+payment.period+' 期繳款',amount:money(payment.amount),
+    {date:payment.date,label:payment.extra?'額外還本':'第 ' +rocDate(payment.period)+' 期繳款',amount:money(payment.amount),
       note:[hasPrincipal(payment)?'本金 '+money(principalNet(payment))+' ／ 利息 '+money(interestNet(payment)):'',
         loanRefunds(payment).length?'扣除已收退款後 '+money(paymentNet(payment)):'',payment.note].filter(Boolean).join('　')},
     ...ordered(loanRefunds(payment)).map(refund=>({date:refund.date,
@@ -16,13 +16,13 @@ function reportSections(snapshot) {
       return {title:goal.name,note:goal.note,
         summary:['起始已存 '+money(goal.start),'手上可用 '+money(available),
           goal.target===null?'累積已存 '+money(prepared):'目標 '+money(goal.target)+' ／ 距離目標剩下 '+money(Math.max(0,goal.target-prepared)),
-          goal.deadline?'目標日期 '+goal.deadline:''].filter(Boolean),
+          goal.deadline?'目標日期 '+rocDate(goal.deadline):''].filter(Boolean),
         rows:ordered(goal.entries).map(row=>({date:row.date,label:row.amount>0?'存入':row.home?'付購屋款':'取出',amount:money(row.amount),note:row.note}))};
     })},
     {title:'貸款',groups:snapshot.loans.map(loan=>({title:loan.name,note:loan.note,
       summary:[loan.kind+(loan.bank?'・'+loan.bank:''),'原貸款 '+money(loan.original),loan.repayment?'還款方式 '+repaymentLabel(loan):'',graceLabel(loan),
         '每月 '+loan.day+' 日 ／ 預計 '+money(loan.payment),loan.years?'年限 '+loan.years+' 年':'',
-        loan.balanceDate?'剩餘本金 '+money(loan.balance)+'（'+loan.balanceDate+'）':'',
+        loan.balanceDate?'剩餘本金 '+money(loan.balance)+'（'+rocDate(loan.balanceDate)+'）':'',
         loan.extraGoal?'額外還本目標 '+money(loan.extraGoal):''].filter(Boolean),
       rows:[...paymentRows(loan),...ordered(loan.rates).map(rate=>({date:rate.date,label:'年利率生效',amount:rate.rate+'%'}))]}))},
     {title:'購屋帳本',groups:snapshot.homes.map(home=>{
@@ -73,7 +73,7 @@ async function drawReport(sections, today) {
     box(margin,33,6,51,'#d9b8d8');
     text('億起有錢',margin+16,58,{size:20,bold:true,color:'#563b37'});
     text('帳本備份',margin+127,58,{size:12,color:'#705965'});
-    text('匯出日期 '+today,right-12,71,{size:10,align:'right',color:'#605559'});
+    text('匯出日期 民國 '+rocDate(today),right-12,71,{size:10,align:'right',color:'#605559'});
     box(margin,797,right-margin,1,'#e6dce8');
     text('億起有錢  ／  新台幣',margin,814,{size:9,color:'#605559'});
     text('第 '+page+' 頁',right,814,{size:9,align:'right',color:'#605559'});
@@ -85,7 +85,7 @@ async function drawReport(sections, today) {
   }
   function tableHeading(){
     box(margin,y,right-margin,23,'#f4eef6');
-    text('日期',margin+7,y+15,{bold:true});
+    text('日期・民國',margin+7,y+15,{bold:true});
     text('項目・狀態',margin+100,y+15,{bold:true});
     text('金額／比率',right-7,y+15,{bold:true,align:'right'});
     y+=23;
@@ -124,7 +124,7 @@ async function drawReport(sections, today) {
         const label=wrap(row.label,250);
         const notes=row.note?wrap(row.note,right-margin-16,10):[];
         await space(Math.min(36+notes.length*14+label.length*15,130),section.title,group.title,true);
-        text(row.date,margin+7,y+15,{size:10,color:'#605559'});
+        text(rocDate(row.date),margin+7,y+15,{size:10,color:'#605559'});
         text(row.amount,right-7,y+15,{bold:true,align:'right'});
         for(const line of label){
           await space(16,section.title,group.title,true);
@@ -186,7 +186,7 @@ pdfButton.onclick=async()=>{
     const blob=await drawReport(reportSections(data),today);
     const url=URL.createObjectURL(blob);
     const anchor=document.createElement('a');
-    anchor.href=url;anchor.download='億起有錢-帳本備份-'+today+'.pdf';
+    anchor.href=url;anchor.download='億起有錢-帳本備份-'+rocDate(today)+'.pdf';
     document.body.append(anchor);anchor.click();anchor.remove();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
   } catch(error) {

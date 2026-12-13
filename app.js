@@ -12,7 +12,22 @@ let submit;
 const names = {goals:'存錢目標',loans:'貸款',homes:'購屋帳本'};
 const repaymentOptions=[['','未設定'],['annuity','本息平均攤還'],['equalPrincipal','本金平均攤還'],['other','其他']];
 const repaymentLabel=loan=>repaymentOptions.find(([key])=>key===loan.repayment)?.[1] ?? '';
-const graceLabel=loan=>loan.graceEnd?'寬限期 '+(loan.graceStart?loan.graceStart.slice(0,7)+' ～ ':'至 ')+loan.graceEnd.slice(0,7):'';
+function rocDate(value) {
+  if (!value) return '';
+  const [year,month,day]=value.split('-');
+  return [Number(year)-1911,month,...(day?[day]:[])].join('.');
+}
+function isoDate(value,monthOnly=false) {
+  if (!value) return '';
+  const parts=/^(?:民國\s*)?(\d{1,4})[.\/-](\d{1,2})(?:[.\/-](\d{1,2}))?$/.exec(value);
+  if (!parts || Boolean(parts[3])===monthOnly) throw new Error(monthOnly?'請輸入民國年月，例如 115.12':'請輸入民國日期，例如 115.12.13');
+  const year=Number(parts[1])+(parts[1].length===4 && !value.startsWith('民國')?0:1911);
+  const month=Number(parts[2]), day=Number(parts[3] ?? 1);
+  if (month<1 || month>12 || day<1 || day>new Date(Date.UTC(year,month,0)).getUTCDate()) throw new Error('請輸入有效日期');
+  const prefix=String(year).padStart(4,'0')+'-'+String(month).padStart(2,'0');
+  return monthOnly?prefix:prefix+'-'+String(day).padStart(2,'0');
+}
+const graceLabel=loan=>loan.graceEnd?'寬限期 '+(loan.graceStart?rocDate(loan.graceStart.slice(0,7))+' ～ ':'至 ')+rocDate(loan.graceEnd.slice(0,7)):'';
 const prefsKey='yiqi-home-preferences-v1';
 const defaults={order:Object.keys(names),title:'億起有錢',subtitle:'想存的、要還的、買房花的，都有數。'};
 let prefs=defaults;
@@ -95,11 +110,11 @@ const btn = (label,action,key='',record='',primary=false) => '<button type="butt
 const details = (label,html,expanded=false) => html ? '<details'+(expanded?' open':'')+'><summary>'+label+'</summary>'+html+'</details>' : '';
 const note = value => value ? '<p class="meta muted">'+esc(value)+'</p>' : '';
 function ledgerRow(dateText,label,value,content='',actions='',children='',status='') {
-  return '<div class="entry ledger-entry"><div class="ledger-line"><time datetime="'+esc(dateText)+'">'+esc(dateText)+'</time>'+
+  return '<div class="entry ledger-entry"><div class="ledger-line"><time datetime="'+esc(dateText)+'" aria-label="民國 '+esc(rocDate(dateText))+'">'+esc(rocDate(dateText))+'</time>'+
     '<span class="ledger-label">'+esc(label)+(status?' <span class="ledger-status">· '+esc(status)+'</span>':'')+'</span>'+
-    '<b class="money">'+esc(value)+'</b></div>'+content+
+    '<div class="ledger-end"><b class="money">'+esc(value)+'</b>'+
     (actions?'<details class="ledger-menu"><summary aria-label="'+esc(label)+'操作">⋯</summary><div class="ledger-menu-items">'+actions+'</div></details>':'')+
-    children+'</div>';
+    '</div></div>'+content+children+'</div>';
 }
 const total = html => '<div class="card-total">'+html+'</div>';
 function goalCard(g) {
@@ -116,7 +131,7 @@ function goalCard(g) {
     '<div class="progress" role="progressbar" aria-label="存錢進度" aria-valuenow="'+Math.floor(progress)+'"><span style="width:'+progress+'%"></span></div>'+
     total(remaining?'<p>距離目標剩下</p><p class="metric">'+money(remaining)+'</p>':'<p class="metric done">目標達成 ✦</p>') : total('<p class="meta muted">累積已存</p><p class="metric">'+money(prepared)+'</p>'))+
     (g.home?'<p class="meta">手上可用 '+money(available)+' · '+esc(item('homes',g.home)?.name)+'</p>':'')+
-    (hasTarget && g.deadline?'<p class="meta muted">目標日期 '+esc(g.deadline)+(monthly?' · 每月約需存 '+money(monthly):'')+'</p>':'')+note(g.note)+
+    (hasTarget && g.deadline?'<p class="meta muted">目標日期 '+esc(rocDate(g.deadline))+(monthly?' · 每月約需存 '+money(monthly):'')+'</p>':'')+note(g.note)+
     '<div class="actions">'+btn('存一筆','move',g.id,'in',true)+btn('取出','move',g.id,'out')+(g.home?btn('從這裡付購屋款','move',g.id,'house'):'')+'</div>'+
     details('存取明細',ordered(g.entries).map(r=>ledgerRow(r.date,r.amount>0?'存入':r.home?'付購屋款':'取出',money(r.amount),note(r.note),
       r.home?btn('編輯','expense',r.home,item('homes',r.home).entries.find(e=>e.goalEntry===r.id).id):btn('編輯','move',g.id,r.id))).join(''))+'</article>';
@@ -168,13 +183,13 @@ function loanBalance(loan,asOf=date()) {
   const refunds=eligible.flatMap(receivedRefunds).filter(row=>row.date>snapshot && row.date<=asOf);
   const balance=(snapshot?loan.balance:loan.original)-paid.reduce((total,row)=>total+row.principal,0)+sum(refunds.filter(row=>row.kind==='principal'));
   const incomplete=paid.some(row=>!hasPrincipal(row)) || refunds.some(row=>row.kind==='unknown') || balance<0;
-  return {amount:Math.max(0,balance),caption:incomplete?'有本息或退款明細待補':snapshot?'依 '+snapshot+' 本金紀錄及後續入帳':'依原始金額及已登錄本金估算'};
+  return {amount:Math.max(0,balance),caption:incomplete?'有本息或退款明細待補':snapshot?'依 '+rocDate(snapshot)+' 本金紀錄及後續入帳':'依原始金額及已登錄本金估算'};
 }
 const kindInTitle=loan=>loan.kind==='房貸'?/房貸|房屋貸款|房屋抵押貸款/.test(loan.name):
   loan.kind==='信貸'?/信貸|信用貸款/.test(loan.name):loan.name.includes(loan.kind);
 function gracePeriodLine(loan,now) {
   if (!loan.graceEnd) return '';
-  const month = value => value.slice(0,7).replace('-','.');
+  const month = value => rocDate(value.slice(0,7));
   const range = loan.graceStart ? month(loan.graceStart)+' ～ '+month(loan.graceEnd) : '至 '+month(loan.graceEnd);
   const expired = now.slice(0,7)>loan.graceEnd.slice(0,7);
   return '<p class="meta muted grace-period"><span>寬限期</span> '+(expired?'<s aria-label="已結束的寬限期 '+range+'">'+range+'</s>':'<span>'+range+'</span>')+'</p>';
@@ -195,17 +210,17 @@ function loanCard(l) {
     gracePeriodLine(l,now)+
     '<div class="loan-balances"><div><span>原始貸款金額</span><b class="money">'+money(l.original)+'</b></div>'+
     '<div><span>剩餘貸款本金</span><b class="money">'+money(remaining.amount)+'</b></div></div><p class="meta muted">'+esc(remaining.caption)+'</p>'+
-    total('<p>'+esc(period)+' 本期'+(paid?'已繳':estimate?'預估':'待繳')+'</p><p class="metric">'+money(paid ? paymentNet(paid) : estimate?.amount ?? l.payment)+'</p>')+
+    total('<p>'+esc(rocDate(period))+' 本期'+(paid?'已繳':estimate?'預估':'待繳')+'</p><p class="metric">'+money(paid ? paymentNet(paid) : estimate?.amount ?? l.payment)+'</p>')+
     (paid?'<p class="meta muted">'+principalAndInterest(paid)+'</p>':'')+
     (estimate?'<p class="meta muted">'+forecastLine(estimate)+'</p>':'')+
-    (!paid && dueDays <= l.remind?'<p class="meta done">'+(dueDays<0?'已過預定繳款日':dueDays===0?'今天預定扣款':'距扣款日 '+dueDays+' 天')+' · '+due+'</p>':'')+
+    (!paid && dueDays <= l.remind?'<p class="meta done">'+(dueDays<0?'已過預定繳款日':dueDays===0?'今天預定扣款':'距扣款日 '+dueDays+' 天')+' · '+rocDate(due)+'</p>':'')+
     (l.extraGoal?'<p class="meta">額外還本目標 '+money(l.extraGoal)+' · 已還 '+money(extra)+'</p>':'')+note(l.note)+
     '<div class="actions">'+btn(paid?'編輯本期':'確認已繳','payment',l.id,paid?.id ?? '',true)+btn('補登／額外還本','payment',l.id,'history')+btn('記利率','rate',l.id)+'</div>'+
     details('繳款明細',ordered(l.entries).map(r=>{
       const refunds=loanRefunds(r);
       const refundRows=ordered(refunds).map(e=>ledgerRow(e.date,e.kind==='unknown'?'退款':refundKinds.find(([kind])=>kind===e.kind)[1],money(e.amount),note(e.note),
         btn('編輯退款','loanRefund',l.id,r.id+'/'+e.id)+(e.status==='pending'?btn('確認收到','loanRefundReceived',l.id,r.id+'/'+e.id):''),'',e.status==='received'?'已收到':'待退款')).join('');
-      return ledgerRow(r.date,r.extra?'額外還本':r.period,money(r.amount),
+      return ledgerRow(r.date,r.extra?'額外還本':rocDate(r.period),money(r.amount),
         (refunds.length?'<p class="meta">已退 '+money(sum(receivedRefunds(r)))+' · 實付 '+money(paymentNet(r))+'</p>':'')+
         '<p class="meta muted">'+principalAndInterest(r)+'</p>'+note(r.note),
         btn('編輯','payment',l.id,r.id)+(sum(refunds)<r.amount?btn('記退款','loanRefund',l.id,r.id):''),refundRows,'已繳');
@@ -219,7 +234,7 @@ function homeCard(h) {
   const pending = h.entries.filter(r=>r.status==='pending').sort((a,b)=>a.date.localeCompare(b.date));
   const upcoming = pending[0];
   return '<article class="card"><div class="row"><h3>'+esc(h.name)+'</h3>'+'<div class="house-tools">'+btn('編輯','home',h.id)+btn('刪除房屋','deleteHome',h.id)+'</div></div>'+total('<p class="meta">實際已付</p><p class="metric">'+money(paid)+'</p>')+
-    (upcoming?'<p class="meta">下一筆待付 '+esc(upcoming.date)+' · '+esc(upcoming.label)+' '+money(upcoming.amount)+'</p>':'')+note(h.note)+
+    (upcoming?'<p class="meta">下一筆待付 '+esc(rocDate(upcoming.date))+' · '+esc(upcoming.label)+' '+money(upcoming.amount)+'</p>':'')+note(h.note)+
     '<div class="actions">'+btn('記一筆支出','expense',h.id,'',true)+loans.map(l=>btn(l.name,'openLoan',l.id)).join('')+'</div>'+
     ordered(h.entries.filter(r=>!r.parent)).map(r=>{
       const children=ordered(h.entries.filter(e=>e.parent===r.id));
@@ -240,10 +255,10 @@ function render() {
   const overview = tab==='goals' && hasPayments
     ? '<aside class="notice"><div class="row"><b>接下來要付</b></div>'+
       data.loans.filter(l=>!l.entries.some(r=>r.period===currentMonth() && !r.extra))
-        .map(l=>'<p class="meta">'+esc(l.name)+' · '+dateInMonth(currentMonth(),l.day)+' · '+money(estimatePayment(l,currentMonth())?.amount ?? l.payment)+'</p>').join('')+
+        .map(l=>'<p class="meta">'+esc(l.name)+' · '+rocDate(dateInMonth(currentMonth(),l.day))+' · '+money(estimatePayment(l,currentMonth())?.amount ?? l.payment)+'</p>').join('')+
       data.homes.flatMap(h=>h.entries.filter(r=>r.status==='pending').map(r=>({...r,homeName:h.name})))
         .sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3)
-        .map(r=>'<p class="meta">'+esc(r.homeName)+' · '+esc(r.label)+' · '+esc(r.date)+' · '+money(r.amount)+'</p>').join('')+
+        .map(r=>'<p class="meta">'+esc(r.homeName)+' · '+esc(r.label)+' · '+esc(rocDate(r.date))+' · '+money(r.amount)+'</p>').join('')+
       '<div class="actions">'+btn('查看貸款','tab','loans')+btn('查看購屋帳本','tab','homes')+'</div></aside>' : '';
   const config = {
     goals:['新增目標','goal','先開一本想存的帳，例如旅費或加班費。目標金額可以晚點再填。',goalCard],
@@ -255,12 +270,18 @@ function render() {
 }
 const field = (key,label,value='',type='text',attrs='') => '<label>'+label+'<input name="'+key+'" type="'+type+'" value="'+esc(value)+'" '+attrs+'></label>';
 const num = (key,label,value='',min=0,step=1,max='') => field(key,label,value,'number','required min="'+min+'" step="'+step+'" '+(max?'max="'+max+'"':''));
-const dayField = (key,label,value=date(),required=true) => field(key,label,value,'date',required?'required':'');
+const dayField = (key,label,value=date(),required=true) => field(key,label+'・民國',rocDate(value),'text','placeholder="115.12.13" '+(required?'required':''));
+const monthField = (key,label,value='',required=false) => field(key,label+'・民國',rocDate(value),'text','placeholder="115.12" '+(required?'required':''));
 const memo = value => '<label>備註<textarea name="note">'+esc(value)+'</textarea></label>';
 const select = (key,label,options,value='') => '<label>'+label+'<select name="'+key+'">'+options.map(([k,v])=>'<option value="'+esc(k)+'" '+(k===value?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>';
 const houses = value => select('home','連結購屋帳本', [['','暫不連結'],...data.homes.map(h=>[h.id,h.name])],value);
 const amt = (f,key) => Number(f.get(key) ?? 0);
-const val = (f,key) => String(f.get(key) ?? '').trim();
+const dateKeys=new Set(['date','deadline','balanceDate']);
+const monthKeys=new Set(['period','graceStart','graceEnd']);
+const val = (f,key) => {
+  const raw=String(f.get(key) ?? '').trim();
+  return dateKeys.has(key) || monthKeys.has(key)?isoDate(raw,monthKeys.has(key)):raw;
+};
 function requiredName(f,key) {
   const value = val(f,key);
   if (!value) throw new Error('請填寫名稱');
@@ -397,7 +418,7 @@ main.addEventListener('click',event=>{
       select('kind','種類',['房貸','信貸','其他'].map(x=>[x,x]),l?.kind)+field('bank','銀行',l?.bank)+
       num('original','貸款金額',l?.original,1)+num('years','貸款年限（未知填 0）',l?.years ?? 0)+
       select('repayment','還款方式',repaymentOptions,l?.repayment)+
-      field('graceStart','寬限期開始月（選填）',l?.graceStart?.slice(0,7) ?? '','month')+field('graceEnd','寬限期結束月（選填）',l?.graceEnd?.slice(0,7) ?? '','month')+
+      monthField('graceStart','寬限期開始月（選填）',l?.graceStart?.slice(0,7) ?? '')+monthField('graceEnd','寬限期結束月（選填）',l?.graceEnd?.slice(0,7) ?? '')+
       num('payment','每期預計扣款',l?.payment)+num('day','每月繳款日',l?.day ?? 15,1,1,31)+
       num('remind','提前幾天在 App 內提醒',l?.remind ?? 3,0,1,31)+
       (l?'':field('rate','目前利率 %（選填）','','number','min="0" step="0.001"'))+
@@ -432,7 +453,7 @@ main.addEventListener('click',event=>{
     const preset=historical?null:estimatePayment(l,currentMonth());
     open(old?'編輯繳款':historical?'補登／額外還本':'確認已繳',
       (historical?select('extra','種類',[['no','每期繳款'],['yes','額外還本']],old?.extra?'yes':'no'):'')+
-      field('period','繳款期別',old?.period || currentMonth(),'month','required')+
+      monthField('period','繳款期別',old?.period || currentMonth(),true)+
       num('amount','實際扣款',old?.amount ?? preset?.amount ?? l.payment)+field('principal','其中本金（選填）',old && hasPrincipal(old) ? old.principal : preset?.principal ?? '','number','min="0" step="1"')+
       (!old?'<div class="actions"><button type="button" id="fill-loan-estimate">帶入本期試算</button></div><p id="loan-estimate" class="meta muted" aria-live="polite">'+
         (preset?forecastLine(preset)+'。已帶入估計值，可核對後修改。':'')+'</p>':'')+
@@ -449,8 +470,10 @@ main.addEventListener('click',event=>{
         replace(rows,old?.id,row);
       }));
     if (!old) document.querySelector('#fill-loan-estimate').onclick=()=>{
-      const estimate=form.elements.extra?.value==='yes'?null:estimatePayment(l,form.elements.period.value);
       const label=document.querySelector('#loan-estimate');
+      let estimate;
+      try {estimate=form.elements.extra?.value==='yes'?null:estimatePayment(l,isoDate(form.elements.period.value,true));}
+      catch(error){label.textContent=error.message;return;}
       if (!estimate) {
         label.textContent='此期無法試算。請確認編輯貸款中的本金紀錄、日期、利率和剩餘攤還期數，並補齊中間各期本金。';
         return;
@@ -576,7 +599,7 @@ document.querySelector('#backup').onclick=()=>{
   const contents=locked?storedRaw:JSON.stringify(data,null,2);
   const url=URL.createObjectURL(new Blob([contents],{type:'application/json'}));
   const a=document.createElement('a');
-  a.href=url;a.download='yiqi-'+(locked?'recovery-':'')+date()+'.json';a.click();
+  a.href=url;a.download='yiqi-'+(locked?'recovery-':'')+rocDate(date())+'.json';a.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 const file=document.querySelector('#file');
