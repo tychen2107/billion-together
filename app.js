@@ -333,7 +333,7 @@ function requiredName(f,key) {
   if (!value) throw new Error('請填寫名稱');
   return value;
 }
-function open(title,html,handler) {
+function openLedgerEditor(title,html,handler) {
   document.querySelector('#form-title').textContent = title;
   const fields=document.querySelector('#fields');
   fields.onclick=null;
@@ -359,7 +359,7 @@ function openRecordManager(card) {
     fields.innerHTML='<div class="record-picker">'+choices.map((label,index)=>'<button type="button" data-kind="'+index+'">'+esc(label)+'</button>').join('')+'</div>';
   }
   document.querySelector('#delete-record').hidden=true;
-  open('管理明細','',()=>{});
+  openLedgerEditor('管理明細','',()=>{});
   document.querySelector('#form-save').hidden=true;
   menu();
   fields.onclick=event=>{
@@ -459,7 +459,7 @@ function handleRecordAction({act,key,record:rkey}) {
     }
   };
   if (act==='goal') {
-    open(g?'編輯目標':'新增目標',field('name','目標名稱',g?.name,'text','required maxlength="80"')+field('target','目標金額（選填）',g?.target ?? '','number','min="1" step="1"')+num('start','起始已存金額',g?.start ?? 0)+dayField('deadline','目標日期（選填）',g?.deadline ?? '',false)+houses(g?.home)+memo(g?.note),f=>save(next=>{
+    openLedgerEditor(g?'編輯目標':'新增目標',field('name','目標名稱',g?.name,'text','required maxlength="80"')+field('target','目標金額（選填）',g?.target ?? '','number','min="1" step="1"')+num('start','起始已存金額',g?.start ?? 0)+dayField('deadline','目標日期（選填）',g?.deadline ?? '',false)+houses(g?.home)+memo(g?.note),f=>save(next=>{
       const start=amt(f,'start'), entries=g?.entries ?? [];
       if (start+sum(entries)<0) throw new Error('起始金額不足以保留現有取出紀錄');
       const home=val(f,'home');
@@ -471,7 +471,7 @@ function handleRecordAction({act,key,record:rkey}) {
     const old=g.entries.find(r=>r.id===rkey);
     const house=rkey==='house';
     const out=house || rkey==='out' || old?.amount<0;
-    open(old?'編輯存取':house?'付購屋款':out?'取出':'存一筆',
+    openLedgerEditor(old?'編輯存取':house?'付購屋款':out?'取出':'存一筆',
       (house?select('label','支出分類',categories.map(x=>[x,x])):'')+
       num('amount','金額',old?Math.abs(old.amount):'',1)+
       (!old && rkey==='out' && g.start+sum(g.entries)>0?'<button type="button" id="fill-available">花光了</button>':'')+dayField('date','日期',old?.date)+memo(old?.note),f=>save(next=>{
@@ -493,7 +493,7 @@ function handleRecordAction({act,key,record:rkey}) {
     };
   }
   if (act==='loan') {
-    open(l?'編輯貸款':'新增貸款',field('name','貸款名稱',l?.name,'text','required maxlength="80" placeholder="例如：新家、台企銀・新家"')+
+    openLedgerEditor(l?'編輯貸款':'新增貸款',field('name','貸款名稱',l?.name,'text','required maxlength="80" placeholder="例如：新家、台企銀・新家"')+
       select('kind','種類',['房貸','信貸','其他'].map(x=>[x,x]),l?.kind)+field('bank','銀行',l?.bank)+
       num('original','貸款金額',l?.original,1)+num('years','貸款年限（未知填 0）',l?.years ?? 0)+
       select('repayment','還款方式',repaymentOptions,l?.repayment)+
@@ -517,7 +517,7 @@ function handleRecordAction({act,key,record:rkey}) {
   }
   if (act==='rate') {
     const old=l.rates.find(r=>r.date===rkey);
-    open(old?'編輯利率':'記利率',num('rate','年利率 %',old?.rate ?? '',0,0.001)+dayField('date','生效日',old?.date),f=>save(next=>{
+    openLedgerEditor(old?'編輯利率':'記利率',num('rate','年利率 %',old?.rate ?? '',0,0.001)+dayField('date','生效日',old?.date),f=>save(next=>{
       const rates=next.loans.find(x=>x.id===key).rates;
       const on=val(f,'date'), rate=amt(f,'rate');
       const existing=rates.find(r=>r.date===on);
@@ -530,7 +530,7 @@ function handleRecordAction({act,key,record:rkey}) {
     const old=l.entries.find(r=>r.id===rkey);
     const historical=rkey==='history' || old;
     const preset=historical?null:estimatePayment(l,currentMonth());
-    open(old?'編輯繳款':historical?'補登／額外還本':'確認已繳',
+    openLedgerEditor(old?'編輯繳款':historical?'補登／額外還本':'確認已繳',
       (historical?select('extra','種類',[['no','每期繳款'],['yes','額外還本']],old?.extra?'yes':'no'):'')+
       monthField('period','繳款期別',old?.period || currentMonth(),true,!old)+
       num('amount','實際扣款',old?.amount ?? preset?.amount ?? l.payment)+field('principal','其中本金（選填）',old && hasPrincipal(old) ? old.principal : preset?.principal ?? '','number','min="0" step="1"')+
@@ -567,7 +567,7 @@ function handleRecordAction({act,key,record:rkey}) {
     const old=oldLoanRefund;
     const remaining=payment.amount-sum(loanRefunds(payment).filter(r=>r.id!==old?.id));
     const receiving=act==='loanRefundReceived';
-    open(receiving?'確認收到退款':old?'編輯貸款退款':'記貸款退款',
+    openLedgerEditor(receiving?'確認收到退款':old?'編輯貸款退款':'記貸款退款',
       (receiving?'<p class="meta">收到退款 '+money(old.amount)+'</p>':
         select('status','退款狀態',[['received','已收到'],['pending','待退款']],old?.status)+
         select('kind','退款項目',hasPrincipal(payment)?refundKinds:refundKinds.slice(0,1),old?.kind)+
@@ -582,7 +582,7 @@ function handleRecordAction({act,key,record:rkey}) {
       }));
   }
   if (act==='home') {
-    open(h?'編輯房屋':'新增房屋',field('name','房屋名稱',h?.name,'text','required maxlength="80"')+memo(h?.note),f=>save(next=>{
+    openLedgerEditor(h?'編輯房屋':'新增房屋',field('name','房屋名稱',h?.name,'text','required maxlength="80"')+memo(h?.note),f=>save(next=>{
       replace(next.homes,key,{id:key||id(),name:requiredName(f,'name'),note:val(f,'note'),entries:h?.entries ?? []});
     }));
   }
@@ -594,7 +594,7 @@ function handleRecordAction({act,key,record:rkey}) {
   if (act==='expense') {
     const old=h.entries.find(r=>r.id===rkey);
     const children=h.entries.filter(r=>r.parent===old?.id);
-    open(old?'編輯支出':'記一筆支出',select('label','分類',categories.map(x=>[x,x]),old?.label)+
+    openLedgerEditor(old?'編輯支出':'記一筆支出',select('label','分類',categories.map(x=>[x,x]),old?.label)+
       select('status','狀態',(children.length || old?.goalEntry)?[['paid','已付']]:[['paid','已付'],['pending','待付'],['cancelled','已取消']],old?.status)+
       num('amount','金額',old?.amount,Math.max(1,sum(children)))+dayField('date','付款日期',old?.date)+memo(old?.note),f=>save(next=>{
         const row={...record(f,old?.id),label:val(f,'label'),status:val(f,'status'),parent:''};
@@ -614,14 +614,14 @@ function handleRecordAction({act,key,record:rkey}) {
     const old=selected.parent?selected:null;
     const parent=old?h.entries.find(r=>r.id===old.parent):selected;
     const limit=parent.amount-sum(h.entries.filter(r=>r.parent===parent.id && r.id!==old?.id));
-    open(old?'編輯退款':'記退款',select('status','退款狀態',[['refund','已收到'],['refundPending','待退款']],old?.status)+
+    openLedgerEditor(old?'編輯退款':'記退款',select('status','退款狀態',[['refund','已收到'],['refundPending','待退款']],old?.status)+
       num('amount','退款金額',old?.amount ?? limit,1,1,limit)+dayField('date','退款日期',old?.date)+memo(old?.note),f=>save(next=>{
         replace(next.homes.find(x=>x.id===key).entries,old?.id,{...record(f,old?.id),label:parent.label,status:val(f,'status'),parent:parent.id});
       }));
   }
   if (act==='settle' || act==='cancel') {
     const row=h.entries.find(r=>r.id===rkey);
-    open(act==='cancel'?'取消待付款':row.status==='pending'?'確認付款':'確認收到退款',
+    openLedgerEditor(act==='cancel'?'取消待付款':row.status==='pending'?'確認付款':'確認收到退款',
       act==='cancel'?memo(row.note):dayField('date','入帳日')+memo(row.note),f=>save(next=>{
         const changed=next.homes.find(x=>x.id===key).entries.find(r=>r.id===rkey);
         changed.status=act==='cancel'?'cancelled':row.status==='pending'?'paid':'refund';
@@ -646,7 +646,7 @@ document.querySelector('#home-settings').onclick=()=>{
   const deleteButton=document.querySelector('#delete-record');
   deleteButton.hidden=true;
   deleteButton.onclick=null;
-  open('首頁設定',field('title','首頁標題',prefs.title,'text','maxlength="24" placeholder="億起有錢"')+
+  openLedgerEditor('首頁設定',field('title','首頁標題',prefs.title,'text','maxlength="24" placeholder="億起有錢"')+
     field('subtitle','副標題（可留空）',prefs.subtitle,'text','maxlength="64"')+
     prefs.order.map((key,index)=>select('position'+index,positions[index],namesList,key)).join('')+
     '<div class="actions"><button type="button" id="reset-home-settings">填入預設值</button></div>',
