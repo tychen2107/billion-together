@@ -114,8 +114,8 @@ function ledgerRow(dateText,label,value,content='',actions='',children='',status
   return '<div class="entry ledger-entry"><div class="ledger-line"><time datetime="'+esc(dateText)+'" aria-label="民國 '+esc(rocDate(dateText))+'">'+esc(rocDate(dateText))+'</time>'+
     '<span class="ledger-label">'+esc(label)+(status?' <span class="ledger-status">· '+esc(status)+'</span>':'')+
     (notes.inline?'<span class="ledger-inline-note"> · '+esc(notes.inline)+'</span>':'')+'</span>'+
-    '<div class="ledger-end"><b class="money">'+esc(value)+'</b>'+(notes.below?'':menu)+'</div></div>'+
-    (notes.below?'<div class="ledger-note-line"><span>'+esc(notes.below)+'</span>'+menu+'</div>':'')+content+children+'</div>';
+    '<div class="ledger-end"><b class="money">'+esc(value)+'</b>'+'</div></div>'+
+    (notes.below || content || menu?'<div class="ledger-note-line"><div class="ledger-secondary">'+content+(notes.below?'<span>'+esc(notes.below)+'</span>':'')+'</div>'+menu+'</div>':'')+children+'</div>';
 }
 const total = html => '<div class="card-total">'+html+'</div>';
 function goalCard(g) {
@@ -222,8 +222,8 @@ function loanCard(l) {
       const refundRows=ordered(refunds).map(e=>ledgerRow(e.date,e.kind==='unknown'?'退款':refundKinds.find(([kind])=>kind===e.kind)[1],money(e.amount),'',
         btn('編輯退款','loanRefund',l.id,r.id+'/'+e.id)+(e.status==='pending'?btn('確認收到','loanRefundReceived',l.id,r.id+'/'+e.id):''),'',e.status==='received'?'已收到':'待退款',{below:e.note})).join('');
       return ledgerRow(r.date,r.extra?'額外還本':'繳款',money(r.amount),
-        (refunds.length?'<p class="meta">已退 '+money(sum(receivedRefunds(r)))+' · 實付 '+money(paymentNet(r))+'</p>':'')+
-        '<p class="meta muted">'+principalAndInterest(r)+'</p>',
+        '<span>'+principalAndInterest(r)+'</span>'+
+        (refunds.length?'<span>已退 '+money(sum(receivedRefunds(r)))+' · 實付 '+money(paymentNet(r))+'</span>':''),
         btn('編輯','payment',l.id,r.id)+(sum(refunds)<r.amount?btn('記退款','loanRefund',l.id,r.id):''),refundRows,'已繳',{below:r.note});
     }).join(''))+
     details('利率紀錄',ordered(l.rates).map(r=>ledgerRow(r.date,'利率生效',r.rate+'%','',btn('編輯','rate',l.id,r.date))).join(''))+'</article>';
