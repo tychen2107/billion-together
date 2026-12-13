@@ -274,8 +274,48 @@ function render() {
 }
 const field = (key,label,value='',type='text',attrs='') => '<label>'+label+'<input name="'+key+'" type="'+type+'" value="'+esc(value)+'" '+attrs+'></label>';
 const num = (key,label,value='',min=0,step=1,max='') => field(key,label,value,'number','required min="'+min+'" step="'+step+'" '+(max?'max="'+max+'"':''));
-const dayField = (key,label,value=date(),required=true) => field(key,label+'・民國',rocDate(value),'text','placeholder="115/12/13" '+(required?'required':''));
-const monthField = (key,label,value='',required=false) => field(key,label+'・民國',rocDate(value),'text','placeholder="115/12" '+(required?'required':''));
+function rocField(key,label,value,monthOnly,required,auto=false) {
+  const shown=rocDate(value);
+  return field(key,label+'・民國',shown,'text',
+    'inputmode="numeric" data-roc="'+(monthOnly?'month':'day')+'" placeholder="'+(monthOnly?'115/12':'115/12/13')+'" '+
+    (auto?'data-auto-date="'+esc(shown)+'" ':'')+(required?'required':''));
+}
+const dayField = (key,label,value,required=true) => rocField(key,label,value ?? date(),false,required,value===undefined);
+const monthField = (key,label,value='',required=false,auto=false) => rocField(key,label,value,true,required,auto);
+
+function formatTypedRoc(raw,monthOnly) {
+  // Explicit separators in a complete, manually entered date are respected.
+  if (!/^\d+$/.test(raw) && !/^\d{3}\/\d{3,4}$/.test(raw) && !/^\d{3}\/\d{2}\/\d{1,2}$/.test(raw)) return raw;
+  const digits=raw.replaceAll('/','');
+  if (digits.length>(monthOnly?5:7)) return raw;
+  return [digits.slice(0,3),digits.slice(3,5),digits.slice(5)].filter(Boolean).join('/');
+}
+form.addEventListener('click',event=>{
+  const input=event.target;
+  if (!input.matches('[data-auto-date]') || input.value!==input.dataset.autoDate || input.dataset.dateTouched) return;
+  input.value='';
+  input.dataset.dateTouched='yes';
+});
+form.addEventListener('focusout',event=>{
+  const input=event.target;
+  if (!input.matches('[data-auto-date]') || input.value || !input.dataset.dateTouched) return;
+  input.value=input.dataset.autoDate;
+  delete input.dataset.dateTouched;
+});
+form.addEventListener('input',event=>{
+  const input=event.target;
+  if (!input.matches('[data-roc]') || event.isComposing) return;
+  const raw=input.value;
+  const formatted=formatTypedRoc(raw,input.dataset.roc==='month');
+  if (formatted===raw) return;
+  const digitsBefore=raw.slice(0,input.selectionStart).replace(/\D/g,'').length;
+  input.value=formatted;
+  let caret=0, digits=0;
+  while (digits<digitsBefore && caret<formatted.length) {
+    if (formatted[caret++]!=='/') digits++;
+  }
+  input.setSelectionRange(caret,caret);
+});
 const memo = value => '<label>備註<textarea name="note">'+esc(value)+'</textarea></label>';
 const select = (key,label,options,value='') => '<label>'+label+'<select name="'+key+'">'+options.map(([k,v])=>'<option value="'+esc(k)+'" '+(k===value?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>';
 const houses = value => select('home','連結購屋帳本', [['','暫不連結'],...data.homes.map(h=>[h.id,h.name])],value);
@@ -490,7 +530,7 @@ function handleRecordAction({act,key,record:rkey}) {
     const preset=historical?null:estimatePayment(l,currentMonth());
     open(old?'編輯繳款':historical?'補登／額外還本':'確認已繳',
       (historical?select('extra','種類',[['no','每期繳款'],['yes','額外還本']],old?.extra?'yes':'no'):'')+
-      monthField('period','繳款期別',old?.period || currentMonth(),true)+
+      monthField('period','繳款期別',old?.period || currentMonth(),true,!old)+
       num('amount','實際扣款',old?.amount ?? preset?.amount ?? l.payment)+field('principal','其中本金（選填）',old && hasPrincipal(old) ? old.principal : preset?.principal ?? '','number','min="0" step="1"')+
       (!old?'<div class="actions"><button type="button" id="fill-loan-estimate">帶入本期試算</button></div><p id="loan-estimate" class="meta muted" aria-live="polite">'+
         (preset?forecastLine(preset)+'。已帶入估計值，可核對後修改。':'')+'</p>':'')+
@@ -530,7 +570,7 @@ function handleRecordAction({act,key,record:rkey}) {
         select('status','退款狀態',[['received','已收到'],['pending','待退款']],old?.status)+
         select('kind','退款項目',hasPrincipal(payment)?refundKinds:refundKinds.slice(0,1),old?.kind)+
         num('amount','退款金額',old?.amount ?? '',1,1,remaining))+
-      dayField('date','退款日期',receiving?date():old?.date)+memo(old?.note),f=>save(next=>{
+      dayField('date','退款日期',receiving?undefined:old?.date)+memo(old?.note),f=>save(next=>{
         const changed=next.loans.find(x=>x.id===key).entries.find(r=>r.id===paymentId);
         changed.refunds ??= [];
         const row=receiving?{...old,status:'received',date:val(f,'date'),note:val(f,'note')}:
