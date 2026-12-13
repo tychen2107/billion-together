@@ -96,13 +96,15 @@ function parseBackup(raw) {
 }
 function save(change) {
   if (locked) throw new Error('請先還原備份');
-  const latest = localStorage.getItem(storageKey);
-  if (latest !== storedRaw) throw new Error('另一個視窗已更新資料，請重新整理後再操作');
   const next = structuredClone(data);
   change(next);
-  const serialized = JSON.stringify(next);
-  localStorage.setItem(storageKey,serialized);
-  storedRaw = serialized;
+  if (window.yiqiCloud?.save(next,prefs)==null) {
+    const latest = localStorage.getItem(storageKey);
+    if (latest !== storedRaw) throw new Error('另一個視窗已更新資料，請重新整理後再操作');
+    const serialized = JSON.stringify(next);
+    localStorage.setItem(storageKey,serialized);
+    storedRaw = serialized;
+  }
   data = next;
   render();
 }
@@ -654,7 +656,7 @@ document.querySelector('#home-settings').onclick=()=>{
       if (new Set(next.order).size!==3 || next.order.some(key=>!Object.hasOwn(names,key))) {
         throw new Error('三個欄位請各選一個不同的分頁。');
       }
-      localStorage.setItem(prefsKey,JSON.stringify(next));
+      if (window.yiqiCloud?.save(data,next)==null) localStorage.setItem(prefsKey,JSON.stringify(next));
       prefs=next;
       tab=prefs.order[0];
       renderHomePreferences();
@@ -683,12 +685,22 @@ const file=document.querySelector('#file');
 document.querySelector('#restore').onclick=()=>file.click();
 file.onchange=async()=>{
   try {
-    if (!file.files[0]) return;
-    const restored=parseBackup(await file.files[0].text());
-    if (!confirm('以這份備份取代目前資料？')) return;
-    const serialized=JSON.stringify(restored);
-    localStorage.setItem(storageKey,serialized);
-    storedRaw=serialized;
+    const selected=file.files[0];
+    if (!selected) return;
+    const scope=window.yiqiCloud?.guard()??storedRaw;
+    const restored=parseBackup(await selected.text());
+    const stillCurrent=()=>scope===(window.yiqiCloud?.guard()??storedRaw);
+    const connected=Boolean(window.yiqiCloud?.active());
+    if (!stillCurrent()) throw new Error('帳本已更新，請重新選取備份檔');
+    const message=connected?'以這份備份取代目前雲端帳本？這也會同步到其他裝置。覆蓋前版本會留在這台裝置的雲端同步視窗供下載。':'以這份備份取代目前資料？';
+    if (!confirm(message)) return;
+    if (!stillCurrent()) throw new Error('帳本已更新，請重新選取備份檔');
+    if (window.yiqiCloud?.save(restored,prefs,true)==null) {
+      if (localStorage.getItem(storageKey)!==storedRaw) throw new Error('另一個視窗已更新資料，請重新整理後再操作');
+      const serialized=JSON.stringify(restored);
+      localStorage.setItem(storageKey,serialized);
+      storedRaw=serialized;
+    }
     data=restored;locked=false;render();
   } catch(error) {
     alert(error.message || '無法還原');
@@ -706,6 +718,7 @@ install.onclick=async()=>{
 };
 addEventListener('appinstalled',()=>{install.hidden=true;installPrompt=null;});
 addEventListener('storage',event=>{
+  if (window.yiqiCloud?.active()) return;
   if (event.key===prefsKey) {
     prefs=readPrefs(event.newValue);
     renderHomePreferences();

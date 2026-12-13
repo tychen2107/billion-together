@@ -85,3 +85,9 @@ h3{font-size:1.24rem}
 .record-picker{display:grid;gap:8px;margin-top:10px}
 .record-picker [data-choice]{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:baseline;text-align:left}
 .record-picker small{display:block;overflow-wrap:anywhere}
+
+.yiqi-cloud-entry{display:flex;justify-content:center;margin:8px auto}
+#yiqi-cloud-open{color:#604278;border:1px solid var(--line);background:#f5edf8;border-radius:999px;padding:.38em 1em;font-size:.88rem}
+#yiqi-cloud-panel{box-sizing:border-box;overflow-wrap:anywhere}
+#yiqi-cloud-panel h2{margin:0}
+#yiqi-cloud-panel [hidden]{display:none}
