@@ -1,4 +1,4 @@
-/* 億起有錢：獨立的雲端帳本，不讀寫小金庫或雲朵記帳。 */
+/* 億起有錢：獨立的雲端帳本，不寫入小金庫或雲朵記帳；收入橋接獨立處理。 */
 (() => {
  'use strict';
  const cfg={
@@ -59,6 +59,7 @@
   ui('recover').hidden=!uid||!storage.getItem(prefix+'recovery:'+uid);
   ui('logout').hidden=!(onlineUser||uid);
   for(const name of ['login','enable','now','resolve','logout'])ui(name).disabled=busy;
+  if(!busy&&authKnown&&uid&&onlineUser?.uid===uid)queueMicrotask(()=>window.yiqiRefreshIncomeGoals?.());
  }
  function view(snapshot){
   if(dialog.open)dialog.close();
@@ -219,6 +220,8 @@
  window.yiqiCloud={
   save:snapshotFromPage,
   active:()=>Boolean(uid),
+  incomeIdentity:()=>{const google=authKnown&&uid&&onlineUser?.uid===uid&&onlineUser.providerData?.find(p=>p.providerId==='google.com')?.uid;return typeof google==='string'&&/^\d{5,40}$/.test(google)?google:null},
+  incomeReady:()=>Boolean(authKnown&&uid&&onlineUser?.uid===uid&&!busy&&!collision&&!tabStale&&(freshRead||cache?.dirty)),
   guard:()=>uid ? uid+':'+generation+':'+cache?.stamp : storage.getItem(storageKey),
  };
  function jsonDownload(snapshot,name){
@@ -228,6 +231,7 @@
  function openCloud(){repaint();if(!panel.open)panel.showModal();if(navigator.onLine&&!authKnown)loadSDK().catch(report);if(uid&&!cache?.dirty&&Date.now()-lastTry>3500)schedule(50)}
  opener.onclick=openCloud;
  ui('close').onclick=()=>panel.close();
+ panel.addEventListener('close',()=>queueMicrotask(()=>window.yiqiRefreshIncomeGoals?.()));
  ui('login').onclick=async()=>{
   if(busy)return;
   busy=true;issue='';repaint();

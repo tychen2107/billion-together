@@ -57,6 +57,63 @@ const id = () => globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.ra
 const sum = rows => rows.reduce((total,row) => total + row.amount,0);
 const ordered = rows => [...rows].sort((a,b) => b.date.localeCompare(a.date));
 const item = (type,key) => data[type].find(x => x.id === key);
+const goalPrefix='cloud-ledger-goal-income-v1:',goalApproval='cloud-ledger-goal-income-approved-v1:',goalRequest='cloud-ledger-goal-income-request-v1:';
+const googleGoalId=()=>window.yiqiCloud?.incomeIdentity?.()||null;
+const validGoalKey=k=>typeof k==='string'&&k.length>0&&k.length<=80;
+const validGoalOwner=k=>typeof k==='string'&&/^\d{5,40}$/.test(k);
+const validGoalDate=k=>typeof k==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(k)&&Number.isFinite(Date.parse(k))&&new Date(k).toISOString().slice(0,10)===k;
+const virtualGoal=g=>Boolean(g?.incomeVirtual||g?.incomeLink||g?.entries.some(r=>r.incomeSource));
+function goalSource(who){
+ try{
+  if(!who||localStorage.getItem(goalApproval+who)!=='1')return null;
+  const x=JSON.parse(localStorage.getItem(goalPrefix+who));
+  if(x?.version!==1||x.googleId!==who||!Array.isArray(x.categories)||!Array.isArray(x.rows))return null;
+  const categories=x.categories.filter(c=>c&&validGoalKey(c.key)&&typeof c.label==='string'&&c.label.length<=24);
+  const rows=x.rows.filter(r=>r&&/^m:[1-9]\d{0,15}$/.test(r.id)&&validGoalKey(r.category)&&validGoalDate(r.date)&&Number.isSafeInteger(r.amount)&&r.amount>0&&r.amount<=99999999);
+  return {categories,rows,selected:Array.isArray(x.selected)?x.selected:[]};
+ }catch{return null}
+}
+function requestGoalIncome(who,initial=false){
+ if(!who)return;
+ const selected=[...new Set(data.goals.filter(g=>g.incomeLink?.owner===who).map(g=>g.incomeLink.category))].sort();
+ const key=goalRequest+who, value=JSON.stringify(selected);
+ if(selected.length||initial||localStorage.getItem(key)!==null){
+  if(localStorage.getItem(key)!==value)localStorage.setItem(key,value);
+ }
+}
+function goalIncomeAdditions(goals,who,source,today){
+ const used=new Set(goals.flatMap(g=>g.entries.filter(r=>r.incomeOwner===who).map(r=>r.incomeSource)));
+ const additions=[];
+ for(const g of goals){
+  const link=g.incomeLink;
+  if(!link||link.owner!==who||g.home||g.entries.some(r=>r.home))continue;
+  for(const r of source.rows){
+   if(r.category!==link.category||r.date<link.from||r.date>today||used.has(r.id))continue;
+   used.add(r.id);
+   additions.push({goal:g.id,row:{id:'income:'+who+':'+r.id,amount:r.amount,date:r.date,note:'雲朵・'+(source.categories.find(c=>c.key===r.category)?.label||link.label),incomeSource:r.id,incomeOwner:who,incomeCategory:r.category}});
+  }
+ }
+ return additions;
+}
+let goalSyncError='',goalStatusStamp='';
+function refreshGoalIncome(){
+ if(locked||dialog.open||document.querySelector('#yiqi-cloud-panel')?.open||!window.yiqiCloud?.incomeReady?.())return;
+ const who=googleGoalId();if(!who)return;
+ try{
+  requestGoalIncome(who);
+  const source=goalSource(who);
+  const adds=source?goalIncomeAdditions(data.goals,who,source,date()):[];
+  goalSyncError='';
+  const stamp=JSON.stringify([who,source?.selected,data.goals.map(g=>g.incomeLink)]),changed=stamp!==goalStatusStamp;goalStatusStamp=stamp;
+  if(adds.length)save(next=>{for(const {goal,row} of adds)next.goals.find(g=>g.id===goal).entries.push(row)});
+  else if(changed&&tab==='goals')render();
+ }catch(e){goalSyncError='收入連動未完成，請重新整理。';if(tab==='goals')render()}
+}
+window.yiqiRefreshIncomeGoals=refreshGoalIncome;
+addEventListener('storage',e=>{if(!e.key||e.key.startsWith(goalPrefix)||e.key.startsWith(goalApproval))refreshGoalIncome()});
+addEventListener('focus',refreshGoalIncome);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshGoalIncome()});
+dialog.addEventListener('close',()=>queueMicrotask(refreshGoalIncome));
 const currentMonth = () => date().slice(0,7);
 const dateInMonth = (month, day) => {
   const [year,m] = month.split('-').map(Number);
@@ -92,6 +149,20 @@ function parseBackup(raw) {
   if (parsed.goals.some(x => x.home && !parsed.homes.some(h => h.id === x.home) || x.entries.some(r => r.home && !parsed.homes.some(h => h.id === r.home && h.entries.some(e => e.goalEntry === r.id)))) ||
       parsed.loans.some(x => (x.home && !parsed.homes.some(h => h.id === x.home)) || new Set(x.entries.filter(r => !r.extra).map(r => r.period)).size !== x.entries.filter(r => !r.extra).length) ||
       parsed.homes.some(h => h.entries.some(r => ['refund','refundPending'].includes(r.status) && !h.entries.some(p => p.id === r.parent && p.status === 'paid')) || h.entries.some(r => r.status === 'paid' && sum(h.entries.filter(child => child.parent === r.id)) > r.amount))) throw new Error('備份內的關聯或金額有誤');
+  const claims=new Set(), active=new Set();
+  for(const g of parsed.goals){
+    if(virtualGoal(g)&&(g.home||g.entries.some(r=>r.home)))throw new Error('收入連動目標不能連結購屋帳本');
+    if(g.incomeLink){
+      const l=g.incomeLink, k=l.owner+':'+l.category;
+      if(!validGoalOwner(l.owner)||!validGoalKey(l.category)||!validGoalDate(l.from)||typeof l.label!=='string'||active.has(k))throw new Error('收入連動設定有誤');
+      active.add(k);
+    }
+    for(const r of g.entries)if(r.incomeSource!==undefined){
+      const k=r.incomeOwner+':'+r.incomeSource;
+      if(!validGoalOwner(r.incomeOwner)||!/^m:[1-9]\d{0,15}$/.test(r.incomeSource)||r.amount<=0||!validGoalKey(r.incomeCategory)||claims.has(k))throw new Error('收入來源紀錄有誤');
+      claims.add(k);
+    }
+  }
   return parsed;
 }
 function save(change) {
@@ -125,6 +196,10 @@ function goalCard(g) {
   const available = g.start + sum(g.entries);
   const spent = -sum(g.entries.filter(r => r.home));
   const prepared = available + spent;
+  const virtual=virtualGoal(g), l=g.incomeLink;
+  const imported=g.entries.filter(r=>r.incomeSource);
+  const source=l&&l.owner===googleGoalId()?goalSource(l.owner):null;
+  const status=l?(l.owner!==googleGoalId()?'請以相同 Google 帳號登入':!source||!source.selected.includes(l.category)?'等待雲朵授權／開啟':goalSyncError||'已連動 '+l.label):'已停止連動';
   const hasTarget = g.target !== null;
   const progress = hasTarget ? Math.max(0,Math.min(100,prepared/g.target*100)) : 0;
   const remaining = Math.max(0,g.target-prepared);
@@ -133,12 +208,13 @@ function goalCard(g) {
   return '<article class="card"><div class="row"><h3>'+esc(g.name)+'</h3>'+btn('編輯','goal',g.id)+'</div>'+
     (hasTarget ? '<p class="meta muted">'+(spent?'已準備':'已存')+' '+money(prepared)+' ／ 目標 '+money(g.target)+'</p>'+
     '<div class="progress" role="progressbar" aria-label="存錢進度" aria-valuenow="'+Math.floor(progress)+'"><span style="width:'+progress+'%"></span></div>'+
-    total(remaining?'<p>距離目標剩下</p><p class="metric">'+money(remaining)+'</p>':'<p class="metric done">目標達成 ✦</p>') : total('<p class="meta muted">累積已存</p><p class="metric">'+money(prepared)+'</p>'))+
+    total(remaining?'<p>距離目標剩下</p><p class="metric">'+money(remaining)+'</p>':'<p class="metric done">目標達成 ✦</p>') : total('<p class="meta muted">'+(virtual?'目前可用':'累積已存')+'</p><p class="metric">'+money(prepared)+'</p>'))+
+    (virtual?'<p class="meta muted">'+esc(status)+'</p><p class="meta">累積存入 '+money(g.start+sum(g.entries.filter(r=>r.amount>0)))+' · 已取出 '+money(-sum(g.entries.filter(r=>r.amount<0)))+'</p><p class="meta muted">本月連動 '+money(sum(imported.filter(r=>r.date.startsWith(currentMonth()))))+'</p>':'')+
     (g.home?'<p class="meta">手上可用 '+money(available)+' · '+esc(item('homes',g.home)?.name)+'</p>':'')+
     (hasTarget && g.deadline?'<p class="meta muted">目標日期 '+esc(rocDate(g.deadline))+(monthly?' · 每月約需存 '+money(monthly):'')+'</p>':'')+note(g.note)+
-    '<div class="actions">'+btn('存一筆','move',g.id,'in',true)+btn('取出','move',g.id,'out')+(g.home?btn('從這裡付購屋款','move',g.id,'house'):'')+(g.entries.length?cardMenu():'')+'</div>'+
-    details('存取明細',ordered(g.entries).map(r=>ledgerRow(r.date,r.amount>0?'存入':r.home?'付購屋款':'取出',money(r.amount),'',
-      r.home?btn('編輯','expense',r.home,item('homes',r.home).entries.find(e=>e.goalEntry===r.id).id):btn('編輯','move',g.id,r.id),'','',{inline:r.note})).join(''))+'</article>';
+    '<div class="actions">'+btn('存一筆','move',g.id,'in',true)+btn('取出','move',g.id,'out')+(g.home?btn('從這裡付購屋款','move',g.id,'house'):'')+(!g.home&&!g.entries.some(r=>r.home)?btn(l?'連動設定':'連動收入','incomeLink',g.id):'')+(g.entries.some(r=>!r.incomeSource)?cardMenu():'')+'</div>'+
+    details('存取明細',ordered(g.entries).map(r=>ledgerRow(r.date,r.incomeSource?'連動存入':r.amount>0?'存入':r.home?'付購屋款':'取出',money(r.amount),'',
+      r.incomeSource?'':r.home?btn('編輯','expense',r.home,item('homes',r.home).entries.find(e=>e.goalEntry===r.id).id):btn('編輯','move',g.id,r.id),'','',{inline:r.note})).join(''))+'</article>';
 }
 const inGrace = (loan,on) => Boolean(loan.graceEnd && (!loan.graceStart || loan.graceStart.slice(0,7)<=on.slice(0,7)) && on.slice(0,7)<=loan.graceEnd.slice(0,7));
 function estimatePayment(loan,period) {
@@ -390,7 +466,7 @@ function handleRecordAction({act,key,record:rkey}) {
   const oldLoanRefund=refundPayment && loanRefunds(refundPayment).find(r=>r.id===refundId);
   if (act==='tab') { tab=key; render(); return; }
   const removals = {
-    goal: g && {label:'存錢目標',detail:'存取明細會一起刪除，已記入購屋帳本的付款會保留。',change(next) {
+    goal: g && {label:'存錢目標',detail:'存取明細會一起刪除，已記入購屋帳本的付款會保留。若重新連動原收入，可能再次認列。',change(next) {
       for (const home of next.homes) {
         for (const entry of home.entries) {
           if (g.entries.some(row=>row.id===entry.goalEntry)) delete entry.goalEntry;
@@ -409,7 +485,7 @@ function handleRecordAction({act,key,record:rkey}) {
       for (const loan of next.loans) if (loan.home===key) loan.home='';
       next.homes=next.homes.filter(x=>x.id!==key);
     }},
-    move: g?.entries.some(r=>r.id===rkey && !r.home) && {label:'存取紀錄',change(next) {
+    move: g?.entries.some(r=>r.id===rkey && !r.home && !r.incomeSource) && {label:'存取紀錄',change(next) {
       const goal=next.goals.find(x=>x.id===key);
       goal.entries=goal.entries.filter(r=>r.id!==rkey);
       if (goal.start+sum(goal.entries)<0) throw new Error('刪除後可用金額會小於零，請先調整相關取出紀錄。');
@@ -458,17 +534,50 @@ function handleRecordAction({act,key,record:rkey}) {
       document.querySelector('#error').textContent=error.message;
     }
   };
+  if(act==='incomeLink'&&g){
+    deleteButton.hidden=true;
+    const who=googleGoalId();
+    if(!who){alert('請使用相同 Google 帳號連動，並開啟億起有錢的雲端同步。');return}
+    if(g.home||g.entries.some(r=>r.home)){alert('購屋帳本不能連動收入分類。');return}
+    try{
+      if(localStorage.getItem(goalRequest+who)===null){
+        if(!confirm('允許億起有錢讀取同帳號的指定收入，作為存錢紀錄？'))return;
+        requestGoalIncome(who,true);
+      }
+      const source=goalSource(who);
+      if(!source&&!g.incomeLink){alert('請在同一個瀏覽器開啟雲朵記帳，至備份／設定允許「億起有錢」，再回來選擇收入分類。');return}
+      const options=(source?.categories||[]).filter(c=>!data.goals.some(x=>x.id!==g.id&&x.incomeLink?.owner===who&&x.incomeLink.category===c.key));
+      const old=g.incomeLink;
+      if(old&&!options.some(c=>c.key===old.category))options.unshift({key:old.category,label:old.label});
+      openLedgerEditor('連動收入',
+        '<p class="meta muted">請使用相同 Google 帳號連動。取出只扣減此目標的可用金額，不會記入雲朵支出。已帶入的紀錄會保留；如來源修改或刪除，請自行調整。</p>'+
+        (options.length?select('category','收入分類',options.map(c=>[c.key,c.label]),old?.category||'加班費')+dayField('date','開始認列日期',old?.from||date())+'<p class="meta muted">若已手動存過同一筆收入，請選擇之後的日期，避免重複。</p>':'<p>等待雲朵提供收入分類。</p>')+
+        (old?'<button type="button" id="stop-goal-income">停止連動</button>':''),f=>{
+          if(googleGoalId()!==who||!goalSource(who))throw new Error('請先確認同帳號及雲朵授權');
+          const category=val(f,'category'), selected=options.find(c=>c.key===category), from=val(f,'date');
+          if(!selected||!validGoalDate(from))throw new Error('請選擇收入分類及日期');
+          if(data.goals.some(x=>x.id!==g.id&&x.incomeLink?.owner===who&&x.incomeLink.category===category))throw new Error('已連動至其他目標');
+          save(next=>{const goal=next.goals.find(x=>x.id===g.id);goal.incomeVirtual=true;goal.incomeLink={owner:who,category,label:selected.label,from}});
+          requestGoalIncome(who);
+        });
+      if(!options.length||!source)document.querySelector('#form-save').hidden=true;
+      const stop=document.querySelector('#stop-goal-income');
+      if(stop)stop.onclick=()=>{if(confirm('停止連動？已存入的紀錄會保留。'))try{save(next=>{delete next.goals.find(x=>x.id===g.id).incomeLink});requestGoalIncome(who);dialog.close()}catch(e){alert(e.message)}};
+    }catch(e){alert(e.message)}
+    return;
+  }
   if (act==='goal') {
-    openLedgerEditor(g?'編輯目標':'新增目標',field('name','目標名稱',g?.name,'text','required maxlength="80"')+field('target','目標金額（選填）',g?.target ?? '','number','min="1" step="1"')+num('start','起始已存金額',g?.start ?? 0)+dayField('deadline','目標日期（選填）',g?.deadline ?? '',false)+houses(g?.home)+memo(g?.note),f=>save(next=>{
+    openLedgerEditor(g?'編輯目標':'新增目標',field('name','目標名稱',g?.name,'text','required maxlength="80"')+field('target','目標金額（選填）',g?.target ?? '','number','min="1" step="1"')+num('start','起始已存金額',g?.start ?? 0)+dayField('deadline','目標日期（選填）',g?.deadline ?? '',false)+(virtualGoal(g)?'<p class="meta muted">此存錢目標不連結購屋帳本。</p>':houses(g?.home))+memo(g?.note),f=>save(next=>{
       const start=amt(f,'start'), entries=g?.entries ?? [];
       if (start+sum(entries)<0) throw new Error('起始金額不足以保留現有取出紀錄');
       const home=val(f,'home');
       if (g && home!==g.home && entries.some(r=>r.home)) throw new Error('這個目標已有購屋付款紀錄');
-      replace(next.goals,key,{id:key||id(),name:requiredName(f,'name'),target:val(f,'target') ? amt(f,'target') : null,start,deadline:val(f,'deadline'),home,note:val(f,'note'),entries});
+      replace(next.goals,key,{...g,id:key||id(),name:requiredName(f,'name'),target:val(f,'target') ? amt(f,'target') : null,start,deadline:val(f,'deadline'),home,note:val(f,'note'),entries});
     }));
   }
   if (act==='move') {
     const old=g.entries.find(r=>r.id===rkey);
+    if(old?.incomeSource)return;
     const house=rkey==='house';
     const out=house || rkey==='out' || old?.amount<0;
     openLedgerEditor(old?'編輯存取':house?'付購屋款':out?'取出':'存一筆',

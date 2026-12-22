@@ -15,9 +15,9 @@ function reportSections(snapshot) {
       const prepared=available-sum(goal.entries.filter(row=>row.home));
       return {title:goal.name,note:goal.note,
         summary:['起始已存 '+money(goal.start),'手上可用 '+money(available),
-          goal.target===null?'累積已存 '+money(prepared):'目標 '+money(goal.target)+' ／ 距離目標剩下 '+money(Math.max(0,goal.target-prepared)),
+          goal.target===null?(virtualGoal(goal)?'目前可用 ':'累積已存 ')+money(prepared):'目標 '+money(goal.target)+' ／ 距離目標剩下 '+money(Math.max(0,goal.target-prepared)),
           goal.deadline?'目標日期 '+rocDate(goal.deadline):''].filter(Boolean),
-        rows:ordered(goal.entries).map(row=>({date:row.date,label:row.amount>0?'存入':row.home?'付購屋款':'取出',amount:money(row.amount),note:row.note}))};
+        rows:ordered(goal.entries).map(row=>({date:row.date,label:row.incomeSource?'連動存入':row.amount>0?'存入':row.home?'付購屋款':'取出',amount:money(row.amount),note:row.note}))};
     })},
     {title:'貸款',groups:snapshot.loans.map(loan=>({title:loan.name,note:loan.note,
       summary:[loan.kind+(loan.bank?'・'+loan.bank:''),'原貸款 '+money(loan.original),loan.repayment?'還款方式 '+repaymentLabel(loan):'',graceLabel(loan),
