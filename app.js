@@ -51,7 +51,7 @@ function renderHomePreferences(){
   subtitle.hidden=!prefs.subtitle;
 }
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-const money = amount => 'NT$' + Number(amount).toLocaleString('zh-TW');
+const money = amount => 'NT$' + Number(amount===0?0:amount).toLocaleString('zh-TW');
 const date = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
 const id = () => globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2);
 const sum = rows => rows.reduce((total,row) => total + row.amount,0);
@@ -205,13 +205,14 @@ function goalCard(g) {
   const remaining = Math.max(0,g.target-prepared);
   const monthly = g.deadline && g.deadline >= date() && remaining
     ? Math.ceil(remaining / Math.max(1,Math.ceil((Date.parse(g.deadline)-Date.parse(date()))/86400000/30.44))) : 0;
-  return '<article class="card"><div class="row"><h3>'+esc(g.name)+'</h3>'+btn('編輯','goal',g.id)+'</div>'+
+  return '<article class="card goal-card'+(virtual?' goal-income-card':'')+'"><div class="row goal-heading"><h3>'+esc(g.name)+'</h3>'+btn('編輯','goal',g.id)+'</div>'+
+    (virtual?'<div class="goal-sync-summary"><span>'+esc(status)+'</span><span class="goal-sync-month">本月連動 '+money(sum(imported.filter(r=>r.date.startsWith(currentMonth()))))+'</span></div>':'')+
     (hasTarget ? '<p class="meta muted">'+(spent?'已準備':'已存')+' '+money(prepared)+' ／ 目標 '+money(g.target)+'</p>'+
     '<div class="progress" role="progressbar" aria-label="存錢進度" aria-valuenow="'+Math.floor(progress)+'"><span style="width:'+progress+'%"></span></div>'+
     total(remaining?'<p>距離目標剩下</p><p class="metric">'+money(remaining)+'</p>':'<p class="metric done">目標達成 ✦</p>') : total('<p class="meta muted">'+(virtual?'目前可用':'累積已存')+'</p><p class="metric">'+money(prepared)+'</p>'))+
-    (virtual?'<p class="meta muted">'+esc(status)+'</p><p class="meta">累積存入 '+money(g.start+sum(g.entries.filter(r=>r.amount>0)))+' · 已取出 '+money(-sum(g.entries.filter(r=>r.amount<0)))+'</p><p class="meta muted">本月連動 '+money(sum(imported.filter(r=>r.date.startsWith(currentMonth()))))+'</p>':'')+
+    (virtual?'<div class="goal-movements"><span>累積存入 <b>'+money(g.start+sum(g.entries.filter(r=>r.amount>0)))+'</b></span><span>已取出 <b>'+money(-sum(g.entries.filter(r=>r.amount<0)))+'</b></span></div>':'')+
     (g.home?'<p class="meta">手上可用 '+money(available)+' · '+esc(item('homes',g.home)?.name)+'</p>':'')+
-    (hasTarget && g.deadline?'<p class="meta muted">目標日期 '+esc(rocDate(g.deadline))+(monthly?' · 每月約需存 '+money(monthly):'')+'</p>':'')+note(g.note)+
+    (hasTarget && g.deadline?'<p class="meta muted">目標日期 '+esc(rocDate(g.deadline))+(monthly?' · 每月約需存 '+money(monthly):'')+'</p>':'')+(g.note?'<p class="goal-note muted">'+esc(g.note)+'</p>':'')+
     '<div class="actions">'+btn('存一筆','move',g.id,'in',true)+btn('取出','move',g.id,'out')+(g.home?btn('從這裡付購屋款','move',g.id,'house'):'')+(!g.home&&!g.entries.some(r=>r.home)?btn(l?'連動設定':'連動收入','incomeLink',g.id):'')+(g.entries.some(r=>!r.incomeSource)?cardMenu():'')+'</div>'+
     details('存取明細',ordered(g.entries).map(r=>ledgerRow(r.date,r.incomeSource?'連動存入':r.amount>0?'存入':r.home?'付購屋款':'取出',money(r.amount),'',
       r.incomeSource?'':r.home?btn('編輯','expense',r.home,item('homes',r.home).entries.find(e=>e.goalEntry===r.id).id):btn('編輯','move',g.id,r.id),'','',{inline:r.note})).join(''))+'</article>';

@@ -91,3 +91,30 @@ h3{font-size:1.24rem}
 #yiqi-cloud-panel{box-sizing:border-box;overflow-wrap:anywhere}
 #yiqi-cloud-panel h2{margin:0}
 #yiqi-cloud-panel [hidden]{display:none}
+
+/* Compact goals, with natural wrapping for larger accessibility text. */
+.hero .yiqi-cloud-entry{justify-content:flex-start;margin:.15em 0 0;max-width:100%}
+#yiqi-cloud-open{font-size:.8rem;padding:.15em .45em;min-height:32px;max-width:100%;white-space:normal;overflow-wrap:anywhere;background:transparent;border-color:transparent}
+.hero p{overflow-wrap:anywhere;line-height:1.35}
+nav button{min-width:0;overflow-wrap:anywhere;line-height:1.35}
+.goal-card{padding:clamp(12px,4vw,17px)}
+.goal-card .goal-heading{flex-wrap:wrap;gap:.3em .6em}
+.goal-heading h3{flex:1 1 5em;min-width:0;overflow-wrap:anywhere}
+.goal-heading button{flex:none;max-width:100%;white-space:normal}
+.goal-sync-summary,.goal-movements{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.2em .6em;line-height:1.4;margin:.35em 0;font-size:.9rem}
+.goal-sync-summary{color:var(--subtle)}
+.goal-sync-summary>span,.goal-movements>span{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.goal-sync-month{margin-inline-start:auto;text-align:end}
+.goal-movements>span{white-space:normal}
+.goal-movements b{font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.goal-card .card-total{margin:.45em 0;gap:.2em .5em}
+.goal-card .card-total>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.goal-card .card-total .metric{white-space:normal}
+.goal-card .meta{margin:.35em 0}
+.goal-note{font-size:.85rem;line-height:1.4;margin:.35em 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.goal-card .actions{margin-top:.6em;gap:.4em}
+.goal-card .actions button{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
+.goal-card .ledger-line .ledger-end{max-width:100%;min-width:0;flex:0 1 auto}
+.goal-card .ledger-line .money{white-space:normal;overflow-wrap:anywhere;min-width:0}
+.goal-card .ledger-line time{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.goal-card .ledger-note-line{padding-inline-start:min(calc(var(--date-space) + 6px),15%)}
