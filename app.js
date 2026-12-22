@@ -62,6 +62,29 @@ const googleGoalId=()=>window.yiqiCloud?.incomeIdentity?.()||null;
 const validGoalKey=k=>typeof k==='string'&&k.length>0&&k.length<=80;
 const validGoalOwner=k=>typeof k==='string'&&/^\d{5,40}$/.test(k);
 const validGoalDate=k=>typeof k==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(k)&&Number.isFinite(Date.parse(k))&&new Date(k).toISOString().slice(0,10)===k;
+const closedGoal=g=>Boolean(g?.closedOn);
+const canCloseGoal=g=>Boolean(g&&!closedGoal(g)&&!g.home&&!g.entries.some(r=>r.home));
+const validIncomeLink=l=>Boolean(l&&validGoalOwner(l.owner)&&validGoalKey(l.category)&&validGoalDate(l.from)&&typeof l.label==='string');
+function closeSavingGoal(g,on){
+ if(!canCloseGoal(g))throw new Error('此目標不能結案');
+ if(g.start+sum(g.entries)!==0)throw new Error('請先將目前可用金額取出至零，再結案。');
+ if(g.entries.some(r=>r.date>on))throw new Error('仍有未到期的存取紀錄，請先確認日期。');
+ if(!validGoalDate(on))throw new Error('結案日期有誤');
+ if(g.incomeLink){g.closedIncomeLink={...g.incomeLink};g.incomeVirtual=true;delete g.incomeLink}
+ g.closedOn=on;
+}
+function createSuccessor(goals,previous,{name,target,deadline,note,carry,from,who,newId}){
+ if(!closedGoal(previous))throw new Error('請先結案原目標');
+ const next={id:newId,name,target,deadline,note,start:0,home:'',entries:[]};
+ if(carry){
+  const l=previous.closedIncomeLink;
+  if(!validIncomeLink(l)||l.owner!==who)throw new Error('請使用相同 Google 帳號連動');
+  if(!validGoalDate(from)||from<previous.closedOn)throw new Error('認列日期不能早於原目標結案日');
+  if(goals.some(g=>!closedGoal(g)&&g.incomeLink?.owner===who&&g.incomeLink.category===l.category))throw new Error('這個收入分類已連動其他目標');
+  next.incomeVirtual=true;next.incomeLink={...l,from};
+ }
+ return next;
+}
 const virtualGoal=g=>Boolean(g?.incomeVirtual||g?.incomeLink||g?.entries.some(r=>r.incomeSource));
 function goalSource(who){
  try{
@@ -75,7 +98,7 @@ function goalSource(who){
 }
 function requestGoalIncome(who,initial=false){
  if(!who)return;
- const selected=[...new Set(data.goals.filter(g=>g.incomeLink?.owner===who).map(g=>g.incomeLink.category))].sort();
+ const selected=[...new Set(data.goals.filter(g=>!closedGoal(g)&&g.incomeLink?.owner===who).map(g=>g.incomeLink.category))].sort();
  const key=goalRequest+who, value=JSON.stringify(selected);
  if(selected.length||initial||localStorage.getItem(key)!==null){
   if(localStorage.getItem(key)!==value)localStorage.setItem(key,value);
@@ -86,7 +109,7 @@ function goalIncomeAdditions(goals,who,source,today){
  const additions=[];
  for(const g of goals){
   const link=g.incomeLink;
-  if(!link||link.owner!==who||g.home||g.entries.some(r=>r.home))continue;
+  if(closedGoal(g)||!link||link.owner!==who||g.home||g.entries.some(r=>r.home))continue;
   for(const r of source.rows){
    if(r.category!==link.category||r.date<link.from||r.date>today||used.has(r.id))continue;
    used.add(r.id);
@@ -152,6 +175,10 @@ function parseBackup(raw) {
   const claims=new Set(), active=new Set();
   for(const g of parsed.goals){
     if(virtualGoal(g)&&(g.home||g.entries.some(r=>r.home)))throw new Error('收入連動目標不能連結購屋帳本');
+    if(g.closedOn!==undefined){
+      if(!validGoalDate(g.closedOn)||g.incomeLink||g.start+sum(g.entries)!==0||g.home||g.entries.some(r=>r.home||r.date>g.closedOn))throw new Error('結案紀錄有誤');
+    }
+    if(g.closedIncomeLink!==undefined&&(!closedGoal(g)||!validIncomeLink(g.closedIncomeLink)))throw new Error('歷史連動設定有誤');
     if(g.incomeLink){
       const l=g.incomeLink, k=l.owner+':'+l.category;
       if(!validGoalOwner(l.owner)||!validGoalKey(l.category)||!validGoalDate(l.from)||typeof l.label!=='string'||active.has(k))throw new Error('收入連動設定有誤');
@@ -192,7 +219,36 @@ function ledgerRow(dateText,label,value,content='',actions='',children='',status
 }
 const cardMenu=()=>'<button type="button" class="card-ledger-menu" data-act="manageRecords" aria-label="管理明細">⋯</button>';
 const total = html => '<div class="card-total">'+html+'</div>';
+const goalYearChoice=new Map();
+function goalYears(g){
+ return [...new Set([date().slice(0,4),...g.entries.map(r=>r.date.slice(0,4)),...(g.closedOn?[g.closedOn.slice(0,4)]:[])])].sort().reverse();
+}
+function goalYearStats(g,year){
+ const rows=year==='all'?g.entries:g.entries.filter(r=>r.date.startsWith(year+'-'));
+ const deposits=sum(rows.filter(r=>r.amount>0)), withdrawals=-sum(rows.filter(r=>r.amount<0));
+ return {rows,deposits,withdrawals,net:deposits-withdrawals};
+}
+function goalYearBody(g,year){
+ const {rows,deposits,withdrawals,net}=goalYearStats(g,year);
+ return '<div class="goal-year-totals"><span>存入 <b>'+money(deposits)+'</b></span><span>取出 <b>'+money(withdrawals)+'</b></span><span>淨存入 <b>'+money(net)+'</b></span></div>'+
+   (g.start?'<p class="meta muted">起始已存 '+money(g.start)+'（未列入年度存入）</p>':'')+
+   (rows.length?ordered(rows).map(r=>ledgerRow(r.date,r.incomeSource?'連動存入':r.amount>0?'存入':r.home?'付購屋款':'取出',money(r.amount),'',
+     closedGoal(g)||r.incomeSource?'':r.home?btn('編輯','expense',r.home,item('homes',r.home).entries.find(e=>e.goalEntry===r.id).id):btn('編輯','move',g.id,r.id),'','',{inline:r.note})).join(''):'<p class="meta muted">此期間沒有存取紀錄。</p>');
+}
+function goalDetails(g){
+ const years=goalYears(g);
+ const saved=goalYearChoice.get(g.id), year=years.includes(saved)?saved:'all';
+ return '<details class="goal-details" data-goal-detail="'+esc(g.id)+'"><summary>年度統計／存取明細</summary><label class="goal-year-filter">年度<select data-goal-year="'+esc(g.id)+'" aria-label="查詢年度"><option value="all">全部</option>'+years.map(y=>'<option value="'+esc(y)+'" '+(y===year?'selected':'')+'>'+esc(Number(y)-1911)+' 年</option>').join('')+'</select></label><div class="goal-year-body">'+goalYearBody(g,year)+'</div></details>';
+}
+function closedGoalCard(g){
+ const deposits=g.start+sum(g.entries.filter(r=>r.amount>0));
+ return '<article class="card goal-card goal-closed-card"><div class="row goal-heading"><h3>'+esc(g.name)+'</h3><small>已結案</small></div><div class="goal-sync-summary"><span>'+esc(rocDate(g.closedOn))+'</span><span>累積存入 '+money(deposits)+'</span></div>'+
+   (g.note?'<p class="goal-note muted">'+esc(g.note)+'</p>':'')+
+   (g.closedIncomeLink?'<p class="meta muted">原連動：'+esc(g.closedIncomeLink.label)+'</p>':'')+
+   '<div class="actions">'+btn('開啟新目標','newGoalPhase',g.id)+'</div>'+goalDetails(g)+'</article>';
+}
 function goalCard(g) {
+  if(closedGoal(g))return closedGoalCard(g);
   const available = g.start + sum(g.entries);
   const spent = -sum(g.entries.filter(r => r.home));
   const prepared = available + spent;
@@ -214,8 +270,7 @@ function goalCard(g) {
     (g.home?'<p class="meta">手上可用 '+money(available)+' · '+esc(item('homes',g.home)?.name)+'</p>':'')+
     (hasTarget && g.deadline?'<p class="meta muted">目標日期 '+esc(rocDate(g.deadline))+(monthly?' · 每月約需存 '+money(monthly):'')+'</p>':'')+(g.note?'<p class="goal-note muted">'+esc(g.note)+'</p>':'')+
     '<div class="actions">'+btn('存一筆','move',g.id,'in',true)+btn('取出','move',g.id,'out')+(g.home?btn('從這裡付購屋款','move',g.id,'house'):'')+(!g.home&&!g.entries.some(r=>r.home)?btn(l?'連動設定':'連動收入','incomeLink',g.id):'')+(g.entries.some(r=>!r.incomeSource)?cardMenu():'')+'</div>'+
-    details('存取明細',ordered(g.entries).map(r=>ledgerRow(r.date,r.incomeSource?'連動存入':r.amount>0?'存入':r.home?'付購屋款':'取出',money(r.amount),'',
-      r.incomeSource?'':r.home?btn('編輯','expense',r.home,item('homes',r.home).entries.find(e=>e.goalEntry===r.id).id):btn('編輯','move',g.id,r.id),'','',{inline:r.note})).join(''))+'</article>';
+    goalDetails(g)+'</article>';
 }
 const inGrace = (loan,on) => Boolean(loan.graceEnd && (!loan.graceStart || loan.graceStart.slice(0,7)<=on.slice(0,7)) && on.slice(0,7)<=loan.graceEnd.slice(0,7));
 function estimatePayment(loan,period) {
@@ -348,8 +403,13 @@ function render() {
     loans:['新增貸款','loan','新增房貸或信貸，記下每期繳款。',loanCard],
     homes:['新增房屋','home','先新增房屋，就可以記訂金、裝潢和退款。',homeCard]
   }[tab];
+  const openGoals=new Set([...main.querySelectorAll('details[data-goal-detail][open]')].map(e=>e.dataset.goalDetail));
+  const archiveOpen=Boolean(main.querySelector('.goal-archive[open]'));
+  const activeGoals=data.goals.filter(g=>!closedGoal(g)), archivedGoals=data.goals.filter(closedGoal).sort((a,b)=>b.closedOn.localeCompare(a.closedOn));
+  const archive=archivedGoals.length?'<details class="goal-archive"'+(archiveOpen?' open':'')+'><summary>已結案（'+archivedGoals.length+'）</summary>'+archivedGoals.map(goalCard).join('')+'</details>':'';
   main.innerHTML=overview+'<div class="bar"><h2>'+names[tab]+'</h2>'+'<button type="button" class="sketch-add" data-act="'+config[1]+'" data-key="" data-record="" aria-label="'+config[0]+'" title="'+config[0]+'"></button>'+'</div>'+
-    (data[tab].length?data[tab].map(config[3]).join(''):'<div class="empty">'+config[2]+'</div>');
+    (tab==='goals'?(activeGoals.length?activeGoals.map(goalCard).join(''):'<div class="empty">'+config[2]+'</div>')+archive:(data[tab].length?data[tab].map(config[3]).join(''):'<div class="empty">'+config[2]+'</div>'));
+  for(const el of main.querySelectorAll('details[data-goal-detail]'))if(openGoals.has(el.dataset.goalDetail))el.open=true;
 }
 const field = (key,label,value='',type='text',attrs='') => '<label>'+label+'<input name="'+key+'" type="'+type+'" value="'+esc(value)+'" '+attrs+'></label>';
 const num = (key,label,value='',min=0,step=1,max='') => field(key,label,value,'number','required min="'+min+'" step="'+step+'" '+(max?'max="'+max+'"':''));
@@ -454,10 +514,17 @@ function openRecordManager(card) {
     if (selected) {dialog.close();handleRecordAction(selected.button.dataset);}
   };
 }
+main.addEventListener('change',event=>{
+  const select=event.target.closest('select[data-goal-year]');if(!select)return;
+  const g=item('goals',select.dataset.goalYear);if(!g)return;
+  const year=goalYears(g).includes(select.value)?select.value:'all';
+  goalYearChoice.set(g.id,year);
+  select.closest('.goal-details').querySelector('.goal-year-body').innerHTML=goalYearBody(g,year);
+});
 main.addEventListener('click',event=>{
   const button=event.target.closest('[data-act]');
   if (!button) return;
-  if (button.dataset.act==='manageRecords') {openRecordManager(button.closest('article'));return;}
+  if (button.dataset.act==='manageRecords') {const card=button.closest('article');if(!card.querySelector('template.ledger-controls')){alert('此期間沒有可編輯的明細，可切換年度查詢。');return}openRecordManager(card);return;}
   handleRecordAction(button.dataset);
 });
 function handleRecordAction({act,key,record:rkey}) {
@@ -466,6 +533,35 @@ function handleRecordAction({act,key,record:rkey}) {
   const refundPayment=l?.entries.find(r=>r.id===paymentId);
   const oldLoanRefund=refundPayment && loanRefunds(refundPayment).find(r=>r.id===refundId);
   if (act==='tab') { tab=key; render(); return; }
+  // Old phases are immutable; keep source IDs to prevent importing them again.
+  if(closedGoal(g)&&['goal','move','incomeLink','closeGoal'].includes(act))return;
+  if(act==='closeGoal'&&g){
+    if(!canCloseGoal(g))return;
+    try{
+      if(g.start+sum(g.entries)!==0)throw new Error('請先將目前可用金額取出至零，再結案。');
+      const who=googleGoalId(), source=g.incomeLink?.owner===who?goalSource(who):null;
+      if(source&&goalIncomeAdditions(data.goals,who,source,date()).some(a=>a.goal===g.id)){
+        refreshGoalIncome();throw new Error('還有未認列的收入，請先確認連動金額，再結案。');
+      }
+      const warning=g.incomeLink&&(!source||!source.selected.includes(g.incomeLink.category))?'\n目前尚未確認最新收入連動，請確認雲朵已記錄完整。':'';
+      if(!confirm('確定結案「'+g.name+'」？將保留全部紀錄並停止收入連動。'+warning))return;
+      save(next=>closeSavingGoal(next.goals.find(x=>x.id===g.id),date()));
+      try{requestGoalIncome(who)}catch{}
+    }catch(e){alert(e.message)}
+    return;
+  }
+  if(act==='newGoalPhase'&&closedGoal(g)){
+    document.querySelector('#delete-record').hidden=true;
+    const previous=g.closedIncomeLink;
+    const carryFields=previous?select('carry','收入連動',[['yes','沿用 '+previous.label],['no','暫不連動']],'yes')+dayField('date','開始認列日期',date())+'<p class="meta muted">請使用相同 Google 帳號。認列日期不可早於原目標結案日；已認列的收入不會重複存入。</p>':'';
+    openLedgerEditor('開啟新目標',field('name','目標名稱',g.name,'text','required maxlength="80"')+field('target','目標金額（選填）','','number','min="1" step="1"')+dayField('deadline','目標日期（選填）','',false)+carryFields+memo(''),f=>{
+      const name=requiredName(f,'name'), carry=Boolean(previous)&&val(f,'carry')==='yes', from=carry?val(f,'date'):'', who=googleGoalId();
+      if(carry&&who!==previous.owner)throw new Error('請使用相同 Google 帳號開啟收入連動');
+      save(next=>next.goals.push(createSuccessor(next.goals,next.goals.find(x=>x.id===g.id),{name,target:val(f,'target')?amt(f,'target'):null,deadline:val(f,'deadline'),note:val(f,'note'),carry,from,who,newId:id()})));
+      try{requestGoalIncome(who)}catch{}
+    });
+    return;
+  }
   const removals = {
     goal: g && {label:'存錢目標',detail:'存取明細會一起刪除，已記入購屋帳本的付款會保留。若重新連動原收入，可能再次認列。',change(next) {
       for (const home of next.homes) {
@@ -568,13 +664,15 @@ function handleRecordAction({act,key,record:rkey}) {
     return;
   }
   if (act==='goal') {
-    openLedgerEditor(g?'編輯目標':'新增目標',field('name','目標名稱',g?.name,'text','required maxlength="80"')+field('target','目標金額（選填）',g?.target ?? '','number','min="1" step="1"')+num('start','起始已存金額',g?.start ?? 0)+dayField('deadline','目標日期（選填）',g?.deadline ?? '',false)+(virtualGoal(g)?'<p class="meta muted">此存錢目標不連結購屋帳本。</p>':houses(g?.home))+memo(g?.note),f=>save(next=>{
+    openLedgerEditor(g?'編輯目標':'新增目標',field('name','目標名稱',g?.name,'text','required maxlength="80"')+field('target','目標金額（選填）',g?.target ?? '','number','min="1" step="1"')+num('start','起始已存金額',g?.start ?? 0)+dayField('deadline','目標日期（選填）',g?.deadline ?? '',false)+(virtualGoal(g)?'<p class="meta muted">此存錢目標不連結購屋帳本。</p>':houses(g?.home))+memo(g?.note)+(canCloseGoal(g)?'<button type="button" id="close-saving-goal" class="goal-close-action">結案</button><p class="meta muted">可用餘額須為零。結案後保留紀錄並停止收入連動。</p>':''),f=>save(next=>{
       const start=amt(f,'start'), entries=g?.entries ?? [];
       if (start+sum(entries)<0) throw new Error('起始金額不足以保留現有取出紀錄');
       const home=val(f,'home');
       if (g && home!==g.home && entries.some(r=>r.home)) throw new Error('這個目標已有購屋付款紀錄');
       replace(next.goals,key,{...g,id:key||id(),name:requiredName(f,'name'),target:val(f,'target') ? amt(f,'target') : null,start,deadline:val(f,'deadline'),home,note:val(f,'note'),entries});
     }));
+    const finish=document.querySelector('#close-saving-goal');
+    if(finish)finish.onclick=()=>{if(g.start+sum(g.entries)!==0){document.querySelector('#error').textContent='請先取出至零，再結案。';return}dialog.close();handleRecordAction({act:'closeGoal',key:g.id,record:''})};
   }
   if (act==='move') {
     const old=g.entries.find(r=>r.id===rkey);

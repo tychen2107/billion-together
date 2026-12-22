@@ -13,8 +13,8 @@ function reportSections(snapshot) {
     {title:'存錢專案',groups:snapshot.goals.map(goal=>{
       const available=goal.start+sum(goal.entries);
       const prepared=available-sum(goal.entries.filter(row=>row.home));
-      return {title:goal.name,note:goal.note,
-        summary:['起始已存 '+money(goal.start),'手上可用 '+money(available),
+      return {title:goal.name+(closedGoal(goal)?'（已結案）':''),note:goal.note,
+        summary:[closedGoal(goal)?'結案日期 '+rocDate(goal.closedOn):'','起始已存 '+money(goal.start),'手上可用 '+money(available),
           goal.target===null?(virtualGoal(goal)?'目前可用 ':'累積已存 ')+money(prepared):'目標 '+money(goal.target)+' ／ 距離目標剩下 '+money(Math.max(0,goal.target-prepared)),
           goal.deadline?'目標日期 '+rocDate(goal.deadline):''].filter(Boolean),
         rows:ordered(goal.entries).map(row=>({date:row.date,label:row.incomeSource?'連動存入':row.amount>0?'存入':row.home?'付購屋款':'取出',amount:money(row.amount),note:row.note}))};

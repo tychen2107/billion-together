@@ -118,3 +118,16 @@ nav button{min-width:0;overflow-wrap:anywhere;line-height:1.35}
 .goal-card .ledger-line .money{white-space:normal;overflow-wrap:anywhere;min-width:0}
 .goal-card .ledger-line time{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .goal-card .ledger-note-line{padding-inline-start:min(calc(var(--date-space) + 6px),15%)}
+
+/* Stage history and year filters only appear inside expandable details. */
+.goal-archive{margin-top:.9em}
+.goal-archive>summary{color:var(--ink);font-weight:650;padding:.4em 0;overflow-wrap:anywhere}
+.goal-archive>.goal-closed-card{margin-top:.6em}
+.goal-details>summary{overflow-wrap:anywhere}
+.goal-year-filter{display:flex;align-items:center;flex-wrap:wrap;gap:.35em .7em;margin:.55em 0;font-size:.9rem}
+.goal-year-filter select{width:auto;max-width:100%;min-width:min(7em,100%);margin:0}
+.goal-year-totals{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.2em .65em;padding:.4em 0 .55em;border-bottom:1px solid var(--line);font-size:.9rem;line-height:1.4}
+.goal-year-totals span{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.goal-year-totals b{font-weight:600;font-variant-numeric:tabular-nums}
+.goal-close-action{margin-top:.7em;max-width:100%;white-space:normal}
+.goal-closed-card .goal-heading small{max-width:100%;overflow-wrap:anywhere}
