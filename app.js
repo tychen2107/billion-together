@@ -9,6 +9,7 @@ let locked = false;
 let storedRaw = null;
 let tab = 'goals';
 let submit;
+let editorDirty=false, recordManagerBack=null;
 const names = {goals:'存錢目標',loans:'貸款',homes:'購屋帳本'};
 const repaymentOptions=[['','未設定'],['annuity','本息平均攤還'],['equalPrincipal','本金平均攤還'],['other','其他']];
 const repaymentLabel=loan=>repaymentOptions.find(([key])=>key===loan.repayment)?.[1] ?? '';
@@ -384,6 +385,7 @@ function homeCard(h) {
       '已繳')).join(''),true)+'</article>';
 }
 function render() {
+  reconcileYiqiNavigation();
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab));
   if (locked) {
     main.innerHTML='<p class="notice">無法讀取本機資料。可先用「資料備份」保留現有資料，或使用已確認的備份還原。</p>';
@@ -410,6 +412,7 @@ function render() {
   main.innerHTML=overview+'<div class="bar"><h2>'+names[tab]+'</h2>'+'<button type="button" class="sketch-add" data-act="'+config[1]+'" data-key="" data-record="" aria-label="'+config[0]+'" title="'+config[0]+'"></button>'+'</div>'+
     (tab==='goals'?(activeGoals.length?activeGoals.map(goalCard).join(''):'<div class="empty">'+config[2]+'</div>')+archive:(data[tab].length?data[tab].map(config[3]).join(''):'<div class="empty">'+config[2]+'</div>'));
   for(const el of main.querySelectorAll('details[data-goal-detail]'))if(openGoals.has(el.dataset.goalDetail))el.open=true;
+  restoreYiqiDetails();
 }
 const field = (key,label,value='',type='text',attrs='') => '<label>'+label+'<input name="'+key+'" type="'+type+'" value="'+esc(value)+'" '+attrs+'></label>';
 const num = (key,label,value='',min=0,step=1,max='') => field(key,label,value,'number','required min="'+min+'" step="'+step+'" '+(max?'max="'+max+'"':''));
@@ -471,6 +474,7 @@ function requiredName(f,key) {
   return value;
 }
 function openLedgerEditor(title,html,handler) {
+  editorDirty=false;recordManagerBack=null;
   document.querySelector('#form-title').textContent = title;
   const fields=document.querySelector('#fields');
   fields.onclick=null;
@@ -478,7 +482,7 @@ function openLedgerEditor(title,html,handler) {
   document.querySelector('#form-save').hidden=false;
   document.querySelector('#error').textContent = '';
   submit = handler;
-  dialog.showModal();
+  if(!dialog.open)dialog.showModal();
 }
 function replace(rows,key,value) {
   const index = rows.findIndex(r=>r.id===key);
@@ -495,24 +499,39 @@ function openRecordManager(card) {
   function menu(){
     fields.innerHTML='<div class="record-picker">'+choices.map((label,index)=>'<button type="button" data-kind="'+index+'">'+esc(label)+'</button>').join('')+'</div>';
   }
-  document.querySelector('#delete-record').hidden=true;
-  openLedgerEditor('管理明細','',()=>{});
-  document.querySelector('#form-save').hidden=true;
-  menu();
-  fields.onclick=event=>{
-    const choice=event.target.closest('[data-kind],[data-choice],[data-back]');
-    if (!choice) return;
-    if (choice.hasAttribute('data-back')) {menu();return;}
-    if (choice.hasAttribute('data-kind')) {
-      const label=choices[Number(choice.dataset.kind)];
+  const managerScope=()=>window.yiqiCloud?.guard()??storedRaw;
+  const initialScope=managerScope();
+  let kind=null;
+  function rows(index){
+      kind=index;
+      const label=choices[index];
       fields.innerHTML='<button type="button" data-back>返回選操作</button><div class="record-picker">'+refs.map(({row,button},index)=>
         button.textContent===label?'<button type="button" data-choice="'+index+'"><span>'+esc(rocDate(row.date))+'</span><span>'+esc(row.label)+
         (row.note?'<small>'+esc(row.note)+'</small>':'')+'</span><b class="money">'+esc(row.amount)+'</b></button>':'').join('')+'</div>';
-      return;
-    }
-    const selected=refs[Number(choice.dataset.choice)];
-    if (selected) {dialog.close();handleRecordAction(selected.button.dataset);}
-  };
+  }
+  function manager(index=null){
+    document.querySelector('#delete-record').hidden=true;
+    openLedgerEditor('管理明細','',()=>{});
+    document.querySelector('#form-save').hidden=true;
+    kind=index;
+    if(index===null)menu();else rows(index);
+    fields.onclick=event=>{
+      const choice=event.target.closest('[data-kind],[data-choice],[data-back]');
+      if (!choice) return;
+      if(choice.hasAttribute('data-back')){kind=null;menu();return;}
+      if(choice.hasAttribute('data-kind')){rows(Number(choice.dataset.kind));return;}
+      const selected=refs[Number(choice.dataset.choice)];
+      if(selected){
+        const previousKind=kind;
+        dialog.close();handleRecordAction(selected.button.dataset);
+        if(dialog.open)recordManagerBack=()=>{
+          if(managerScope()!==initialScope){dialog.close();return;}
+          manager(previousKind);
+        };
+      }
+    };
+  }
+  manager();
 }
 main.addEventListener('change',event=>{
   const select=event.target.closest('select[data-goal-year]');if(!select)return;
@@ -532,7 +551,7 @@ function handleRecordAction({act,key,record:rkey}) {
   const [paymentId,refundId]=rkey.split('/');
   const refundPayment=l?.entries.find(r=>r.id===paymentId);
   const oldLoanRefund=refundPayment && loanRefunds(refundPayment).find(r=>r.id===refundId);
-  if (act==='tab') { tab=key; render(); return; }
+  if (act==='tab') { navigateYiqiTab(key); return; }
   // Old phases are immutable; keep source IDs to prevent importing them again.
   if(closedGoal(g)&&['goal','move','incomeLink','closeGoal'].includes(act))return;
   if(act==='closeGoal'&&g){
@@ -795,7 +814,7 @@ function handleRecordAction({act,key,record:rkey}) {
     }));
   }
   if (act==='openLoan') {
-    tab='loans'; render();
+    navigateYiqiTab('loans');
     const card=[...main.querySelectorAll('[data-act="loan"]')].find(button=>button.dataset.key===key)?.closest('article');
     card?.scrollIntoView({block:'start'});
   }
@@ -847,7 +866,7 @@ form.addEventListener('submit',event=>{
     document.querySelector('#error').textContent=error.message || '儲存失敗';
   }
 });
-document.querySelector('#close').onclick=()=>dialog.close();
+document.querySelector('#close').onclick=()=>closeYiqiEditor();
 document.querySelector('#home-settings').onclick=()=>{
   const namesList=Object.entries(names);
   const positions=['第一個（開啟時顯示）','第二個','第三個'];
@@ -867,6 +886,7 @@ document.querySelector('#home-settings').onclick=()=>{
       if (window.yiqiCloud?.save(data,next)==null) localStorage.setItem(prefsKey,JSON.stringify(next));
       prefs=next;
       tab=prefs.order[0];
+      resetYiqiNavigation();
       renderHomePreferences();
       render();
     });
@@ -879,7 +899,7 @@ document.querySelector('#home-settings').onclick=()=>{
 };
 document.querySelector('nav').onclick=event=>{
   const b=event.target.closest('[data-tab]');
-  if(b){tab=b.dataset.tab;render();}
+  if(b)navigateYiqiTab(b.dataset.tab);
 };
 document.querySelector('#backup').onclick=()=>{
   if (locked && storedRaw===null) return;
@@ -946,6 +966,113 @@ function loadStored(raw) {
     locked=true;
   }
 }
+// Navigation only: no ledger or cloud data is written by Back.
+let yiqiTrail=[], yiqiDetails=[], yiqiTab=tab, yiqiRoot=prefs.order[0], yiqiEpoch=0;
+let yiqiGuardRemoving=false, yiqiGuardPending=false;
+const yiqiMarker='yiqiBack29';
+const yiqiCloudPanel=document.querySelector('#yiqi-cloud-panel');
+function resetYiqiNavigation(){
+  yiqiTrail=[];yiqiDetails=[];yiqiTab=tab;yiqiRoot=prefs.order[0];
+  yiqiEpoch=window.yiqiCloud?.navigationEpoch?.()??0;
+  recordManagerBack=null;
+}
+function reconcileYiqiNavigation(){
+  if(yiqiEpoch!==(window.yiqiCloud?.navigationEpoch?.()??0)){
+    resetYiqiNavigation();
+    for(const d of main.querySelectorAll('details[open]'))d.open=false;
+  }
+  if(yiqiRoot!==prefs.order[0]||yiqiTab!==tab)resetYiqiNavigation();
+}
+function yiqiDetailKey(d){
+  if(d.classList.contains('goal-archive'))return 'archive';
+  if(d.dataset.goalDetail)return 'goal:'+d.dataset.goalDetail;
+  const card=d.closest('article');
+  const owner=card?.querySelector('[data-act="loan"],[data-act="home"]');
+  return owner?owner.dataset.act+':'+owner.dataset.key+':'+[...card.querySelectorAll('details')].indexOf(d):null;
+}
+function restoreYiqiDetails(){
+  for(const d of main.querySelectorAll('details'))if(yiqiDetails.includes(yiqiDetailKey(d)))d.open=true;
+}
+function navigateYiqiTab(next){
+  reconcileYiqiNavigation();
+  if(!Object.hasOwn(names,next)||tab===next)return;
+  if(next===prefs.order[0])yiqiTrail=[];
+  else yiqiTrail.push({tab,details:[...yiqiDetails],scroll:window.scrollY});
+  yiqiDetails=[];tab=yiqiTab=next;
+  // Do not transfer disclosure state from the previous page.
+  for(const d of main.querySelectorAll('details[open]'))d.open=false;
+  render();window.scrollTo(0,0);syncYiqiGuard();
+}
+function closeYiqiEditor(){
+  if(editorDirty&&!confirm('尚未儲存的修改將會放棄，確定返回？'))return;
+  editorDirty=false;
+  if(recordManagerBack){const back=recordManagerBack;recordManagerBack=null;back();return;}
+  const previous=document.querySelector('#fields [data-back]');
+  if(previous){previous.click();return;}
+  dialog.close();
+}
+function yiqiOpenDetails(){
+  return [...main.querySelectorAll('details[open]')].filter(d=>yiqiDetails.includes(yiqiDetailKey(d))&&!d.parentElement?.closest('details:not([open])'));
+}
+function hasYiqiLayer(){
+  return dialog.open||yiqiCloudPanel?.open||yiqiOpenDetails().length>0||tab!==prefs.order[0];
+}
+function syncYiqiGuard(){
+  reconcileYiqiNavigation();
+  if(yiqiGuardRemoving)return;
+  if(hasYiqiLayer()){
+    if(!history.state?.[yiqiMarker])history.pushState({[yiqiMarker]:true},'');
+  }else if(history.state?.[yiqiMarker]){
+    yiqiGuardRemoving=true;history.back();
+  }
+}
+function queueYiqiGuard(){
+  if(yiqiGuardPending)return;
+  yiqiGuardPending=true;queueMicrotask(()=>{yiqiGuardPending=false;syncYiqiGuard();});
+}
+function backYiqiLayer(){
+  if(dialog.open){closeYiqiEditor();return;}
+  if(yiqiCloudPanel?.open){yiqiCloudPanel.close();return;}
+  const open=yiqiOpenDetails();
+  const top=yiqiDetails.slice().reverse().map(key=>open.find(d=>yiqiDetailKey(d)===key)).find(Boolean);
+  if(top){
+    // Close the innermost visible child first.
+    const target=open.filter(d=>top.contains(d)).at(-1)||top;
+    target.open=false;yiqiDetails=yiqiDetails.filter(key=>key!==yiqiDetailKey(target));return;
+  }
+  if(tab!==prefs.order[0]){
+    const previous=yiqiTrail.pop();
+    tab=yiqiTab=previous?.tab??prefs.order[0];
+    yiqiDetails=previous?.details??[];
+    for(const d of main.querySelectorAll('details[open]'))d.open=false;
+    render();window.scrollTo(0,previous?.scroll??0);
+  }
+}
+window.addEventListener('popstate',()=>{
+  if(yiqiGuardRemoving){yiqiGuardRemoving=false;syncYiqiGuard();return;}
+  reconcileYiqiNavigation();backYiqiLayer();syncYiqiGuard();
+});
+window.addEventListener('pageshow',queueYiqiGuard);
+main.addEventListener('click',event=>{
+  const summary=event.target.closest('summary');
+  if(!summary)return;
+  const d=summary.parentElement;
+  if(d.tagName!=='DETAILS')return;
+  const key=yiqiDetailKey(d);
+  if(!key)return;
+  yiqiDetails=yiqiDetails.filter(x=>x!==key);
+  if(!d.open)yiqiDetails.push(key);
+  // The native summary toggles after the click listener.
+  setTimeout(queueYiqiGuard,0);
+});
+for(const type of ['input','change'])form.addEventListener(type,()=>{if(dialog.open)editorDirty=true;});
+form.addEventListener('click',event=>{
+  if(event.target.closest('#reset-home-settings,#fill-available,#fill-loan-estimate'))editorDirty=true;
+});
+dialog.addEventListener('cancel',event=>{event.preventDefault();closeYiqiEditor();queueYiqiGuard();});
+dialog.addEventListener('close',()=>{if(!dialog.open){editorDirty=false;recordManagerBack=null;}queueYiqiGuard();});
+yiqiCloudPanel?.addEventListener('close',queueYiqiGuard);
+new MutationObserver(queueYiqiGuard).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open']});
 try {
   loadStored(localStorage.getItem(storageKey));
   prefs=readPrefs(localStorage.getItem(prefsKey));

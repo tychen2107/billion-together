@@ -220,6 +220,7 @@
  window.yiqiCloud={
   save:snapshotFromPage,
   active:()=>Boolean(uid),
+  navigationEpoch:()=>generation,
   incomeIdentity:()=>{const google=authKnown&&uid&&onlineUser?.uid===uid&&onlineUser.providerData?.find(p=>p.providerId==='google.com')?.uid;return typeof google==='string'&&/^\d{5,40}$/.test(google)?google:null},
   incomeReady:()=>Boolean(authKnown&&uid&&onlineUser?.uid===uid&&!busy&&!collision&&!tabStale&&(freshRead||cache?.dirty)),
   guard:()=>uid ? uid+':'+generation+':'+cache?.stamp : storage.getItem(storageKey),
